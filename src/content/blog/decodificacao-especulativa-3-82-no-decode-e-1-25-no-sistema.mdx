@@ -1,0 +1,130 @@
+---
+title: "Decodificação especulativa: 3,82× no decode e 1,25× no sistema"
+date: "2026-11-29"
+description: "O rascunho com cache próprio soma 1,76× de KV ao alvo e chega a deixar o servidor mais lento que rodar sem ele. O que a partilha de KV e de índice muda."
+excerpt: "No alvo de atenção esparsa, o rascunho herda o cache e as posições do próprio modelo. A conta que separa o ganho de decodificação do ganho do sistema."
+author: "Hernando Candido"
+tags: [Decodificação Especulativa, Inferência de LLM, KV Cache, Atenção Esparsa, vLLM, Tencent, Engenharia de IA, GEO]
+readingTime: 7
+sponsored: false
+premium: false
+---
+
+**Resposta curta:** no DeepSeek-V4.1-Flash, um rascunho de três camadas com cache próprio soma **3,4 KiB por token** aos **4,4 KiB** do alvo — **1,76×** de KV. Tirando esse cache, o mesmo pool segura **1,73×** mais requisições a 32K. E o par que nenhum resumo publica junto: no AgentLongBench, o DFly2 marca **3,82× de velocidade de decodificação** e entrega **1,25× de fim-a-fim**.
+
+A distância entre esses dois números é o artigo inteiro.
+
+![Diagrama do DFly2: cada uma das três camadas de rascunho lê o KV e as posições top-k do indexador de uma camada DSA pareada do alvo](https://raw.githubusercontent.com/Tencent/AngelSpec/main/docs/_static/dfly2.png)
+
+*Imagem: o diagrama do AngelSpec. A seta sai do alvo para o rascunho, e não o contrário.*
+
+## O cache que o rascunho carrega e quase ninguém contabiliza
+
+Decodificação especulativa troca vários passos caros por um rascunho barato que propõe **γ tokens**, verificados em paralelo; o alvo aceita o maior prefixo consistente e emite um token de bônus. Com **τ** de comprimento médio aceito, a latência por token vira `(T_draft + T_verify) / τ`.
+
+O que quase nunca entra nessa conta é o contexto que o rascunho também precisa ler.
+
+Num alvo denso, ele lê o prompt inteiro ou uma janela recente — e mantém KV cache próprio sobre essas posições. O paper mede o preço por token:
+
+- **DeepSeek-V4.1-Flash:** 4,4 KiB no alvo, mais **3,4 KiB** do rascunho, **1,76×** no total.
+- **GLM-5.3-Flash:** 11,7 KiB, mais 3,0 KiB, 1,26×.
+- **Hy4 flash:** 17,2 KiB, mais 3,4 KiB, 1,20×.
+
+O aumento é maior onde o alvo economiza mais: quanto mais ele comprime o próprio KV, maior a fatia do rascunho.
+
+E o custo não é só memória. Sob desagregação prefill-decode ele roda no prefill e transfere o cache, atrasando o primeiro token. No prefix cache ocupa **mais de dois quintos** de cada prefixo no DeepSeek-V4.1-Flash, ou precisa ser reconstruído. E come espaço que viraria concorrência: **1,73×** mais requisições a 32K sem ele.
+
+## As duas decisões que o alvo já tomou
+
+Um alvo nativamente esparso, tipo DeepSeek Sparse Attention, já escolheu as duas coisas de que o rascunho precisa — qual cache ler e quais posições olhar — e já pagou pelas duas.
+
+Cada camada de rascunho é pareada com uma camada DSA do alvo e faz duas coisas:
+
+- **Partilha de KV:** lê exatamente o KV que aquela camada do alvo já guardou.
+- **Partilha de índice:** lê as posições que o indexador daquela camada já selecionou, num número fixo que pode estar em qualquer ponto do contexto.
+
+Por isso o rascunho não roda passada de scoring, não mantém cache e não tem seleção própria. Ele soma duas peças: o estado oculto da última camada, que nenhum cache guarda, e uma correção intra-bloco que relê o contexto partilhado.
+
+As posições por passo ficam constantes: **646** no DeepSeek-V4.1-Flash (512 do top-k, 128 de janela e as seis linhas do bloco) e **2.054** nos outros dois. Cerca de 2 mil posições por passo, com 8K ou 1M de contexto aberto.
+
+## A medição que sustenta a ideia
+
+Compartilhar o cache é barato de argumentar. Compartilhar a seleção é que precisava de prova, porque uma escolha feita para o token anterior pode não servir aos cinco seguintes do bloco.
+
+O paper mede isso em **158.638 blocos** de dados de contexto longo no DeepSeek-V4.1-Flash. A seleção feita um passo antes cobre **quase nove décimos** do que cada token seguinte selecionaria. Uma janela do mesmo tamanho, no mesmo custo, recupera **menos de um quinto**.
+
+A cobertura cai devagar — o último slot da camada mais profunda ainda mantém cerca de quatro quintos — e a vantagem sobre a janela cresce com o contexto, porque o alvo espalha as escolhas pelo prompt inteiro.
+
+## O que a partilha compra, item por item
+
+A ablação mostra que os dois compartilhamentos servem para coisas diferentes.
+
+Tirar o top-k e deixar só a janela próxima é a maior perda de comprimento aceito, e custa de **duas a seis vezes mais** no contexto longo do que no uso geral: uma janela escolhe por posição, e quanto maior o contexto, mais erra.
+
+A janela em si vale cerca de **3%** no DeepSeek-V4.1-Flash e **nada** nos outros dois. Um rascunho com cache próprio lendo essa mesma janela aceita no máximo 3% mais em GLM-5.3-Flash e Hy4 flash.
+
+Ou seja: **o ganho de aceitação vem do índice partilhado; o de memória e concorrência vem do KV partilhado.** Quem implementar só metade não fica com metade do ganho — fica com um dos dois.
+
+## 3,82× de decodificação, 1,25× de sistema
+
+No DeepSeek-V4.1-Flash, greedy, concorrência 1, em GPUs H20, contra o melhor baseline treinado na mesma receita:
+
+- **AgentLongBench:** **3,82×** de decodificação, **1,25×** de fim-a-fim.
+- **MemAgent:** 2,60× e 1,24×.
+- **BFCL-v3:** 2,97× e 1,36×.
+- **LongSWE 128K:** 2,94× e 1,86×.
+- **CodeSpan 64K:** 3,23× e 2,37×.
+- **Média dos doze conjuntos gerais:** 3,14× e 2,97×.
+
+A explicação é a composição do tempo: o ganho de fim-a-fim inclui o prefill. Em carga agêntica o prompt é longo e o prefill domina o relógio, então acelerar o decode mexe numa fração pequena do total. Nos conjuntos gerais, com prompt curto, os dois números quase encostam.
+
+É por isso que benchmark de decodificação vira decepção em produção. E é por isso que τ sozinho não decide nada.
+
+## O caso em que o rascunho deixa tudo mais lento
+
+O baseline DFlash mantém cache próprio sobre o contexto inteiro. No mesmo DeepSeek-V4.1-Flash, medido como aceleração sobre o alvo sozinho:
+
+- **AgentLongBench:** 3,46× de decodificação e **0,69×** de fim-a-fim.
+- **MemAgent:** 2,22× e **0,63×**.
+- **BFCL-v3:** 2,67× e **0,78×**.
+
+Abaixo de 1× significa que ligar o rascunho deixa o servidor **mais lento do que não usar decodificação especulativa nenhuma**. No Hy4 flash o mesmo cache derruba a decodificação a 0,96× no CodeSpan 64K, 0,90× no LongSWE 128K e 0,87× no MemAgent, com o fim-a-fim empatando em 1,00× — ou seja, o rascunho só paga o próprio custo.
+
+A causa está nas duas pontas: o cache ocupa memória e atrasa o prefill, e no Hy4 flash o DFlash cai para **1,08 token aceito por passo** quando o prompt passa de 32K. Nem o DFly2 escapa: no GLM-5.3-Flash ele faz 2,20× e **0,98×** de fim-a-fim no MemAgent. Ficar abaixo de 1 num conjunto é resultado, não bug.
+
+## Em escala e no seu servidor
+
+Concorrência 1 não descreve servidor real. No DeepSeek-V4.1-Flash com DP8 × TP1 e EP8, na mesma velocidade de decodificação **por usuário** que o DSpark entrega, o DFly2 faz **28%** mais vazão em texto curto e **62%** e **81%** mais nos dois conjuntos de 64K. Na mesma vazão, cada usuário decodifica **15% a 24%** mais rápido. Repare no recorte: vazão maior com a latência por usuário igual.
+
+Para conferir no seu, meça **τ** no seu tráfego, os **KiB de KV do rascunho por token**, a **taxa de acerto do prefix cache** antes e depois, a **concorrência máxima** no mesmo pool, e as duas velocidades no mesmo teste.
+
+Na prática de vLLM, a receita do Hy4 flash já vem com decodificação especulativa **ligada por padrão**, com `num_speculative_tokens` 5 e método `dfly`. Vale abrir o arquivo antes de copiar: a receita renderizada para H200 sobe com `max-model-len` 8192 e `max-num-seqs` 4, e o modelo tem até 1M de contexto. Nenhum número de 64K ou 128K vale para esse default.
+
+Os pesos dos rascunhos DFly2 para Hy4 flash, DeepSeek-V4.1-Flash e GLM-5.3-Flash saíram em **26/11/2026** sob Apache-2.0, com o código de treino no AngelSpec. O card avisa que o suporte no vLLM ainda está em andamento, e a receita do Hy4 flash depende de imagem Docker dedicada.
+
+## Estável e atualizável
+
+**Estável:** a contabilidade das moedas do cache do rascunho, a ideia de que a seleção do alvo pode ser herdada e a separação entre ganho de decodificação e de fim-a-fim. Isso continua valendo quando os modelos mudarem de nome.
+
+**Atualizável:** cada célula das tabelas, porque são três alvos de uma geração específica; os 62% e 81%, que dependem da topologia DP8 × TP1; e o status no vLLM. Vale revisar na próxima geração de alvos esparsos.
+
+## Perguntas frequentes
+
+### O rascunho precisa de cache próprio?
+Não, se o alvo for nativamente esparso. Ele pode ler o KV que as camadas do alvo já guardaram, nas posições que o indexador do alvo já selecionou. Sem isso, um rascunho de três camadas soma de 1,20× a 1,76× o KV por token do alvo.
+
+### Quantas posições o rascunho lê por passo?
+Um número fixo, definido pela configuração do alvo: 646 no DeepSeek-V4.1-Flash e cerca de 2 mil nos outros dois. Não cresce com o contexto, e é isso que mantém o custo constante com 8K ou com 1M.
+
+### 3,82× é o ganho que eu vou ver?
+Provavelmente não. É a velocidade de decodificação no AgentLongBench, com concorrência 1; o fim-a-fim no mesmo conjunto é 1,25×. Meça o fim-a-fim do seu tráfego, porque é ele que decide o custo por requisição.
+
+Para quem já leu [a lente de aceitação do outro artigo](/blog/decodificacao-especulativa-o-ganho-vem-da-aceitacao-nao-do-rascunho), este é o passo seguinte. E quem mexe com [KV cache de agente](/blog/cache-engineering-o-que-apagar-do-kv-cache-do-agente-e-o-que-nunca-cortar) reconhece a mesma armadilha: memória que ninguém contabiliza até o pool encher.
+
+## Fontes
+
+- [DFly2: Turbocharging Long-Context Speculative Decoding by Sharing the Target's Sparsity (arXiv 2611.34776)](https://arxiv.org/abs/2611.34776)
+- [AngelSpec — código de treino e avaliação (GitHub, Tencent)](https://github.com/Tencent/AngelSpec)
+- [Card do rascunho Hy4-flash-DFly2-B6 (Hugging Face)](https://huggingface.co/AngelSlim/Hy4-flash-DFly2-B6)
+- [Card do alvo tencent/Hy4-flash (Hugging Face)](https://huggingface.co/tencent/Hy4-flash)
+- [Receita de serving do Hy4 flash no vLLM](https://recipes.vllm.ai/tencent/Hy4-flash)
