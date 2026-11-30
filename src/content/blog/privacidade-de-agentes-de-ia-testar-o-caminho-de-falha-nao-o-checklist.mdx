@@ -1,0 +1,163 @@
+---
+title: "Privacidade de agentes de IA: testar o caminho de falha, não o checklist"
+date: "2026-11-30"
+description: "Checklist aprovado não prova que o sistema respeita a fronteira. As três famílias de teste que provam vazamento — e o registro que vira release gate."
+excerpt: "Entre 42% e 52% das empresas que avaliam IA antes do release já colocaram em produção algo que passou no teste interno e falhou depois. O teste que fecha essa lacuna começa pela fronteira, não pelo nome do controle."
+author: "Hernando Candido"
+tags: [Privacidade de Dados, Agentes de IA, Testes de Regressão, LGPD, RAG, Governança de IA, Engenharia de IA, GEO]
+readingTime: 8
+sponsored: false
+premium: false
+---
+
+**Resposta curta:** um checklist de privacidade pode estar completo e ainda assim aprovar um sistema que fura a fronteira que ele deveria proteger. O que prova alguma coisa é um **caminho de falha executável** — estado, ator, gatilho, comportamento esperado e um oráculo objetivo — rerodado sempre que modelo, prompt, índice de retrieval, permissão ou renderer mudar.
+
+A pergunta que separa revisão de teste é simples: qual sequência concreta de eventos derruba esse controle hoje?
+
+## O número que separa revisão de teste
+
+A VentureBeat publicou em **29 de novembro** uma análise de Divija Kota, gerente sênior de produto para privacidade na Microsoft AI, sobre por que avaliação de privacidade não sobrevive ao deploy.
+
+O dado que abre o texto vem das pesquisas VB Pulse: entre **42% e 52%** das empresas que fazem avaliação antes do deploy colocaram em produção, nos últimos 12 meses, uma feature de IA ou um agente que **passou nos testes internos e falhou depois**.
+
+Na edição de outubro, **42%** dos que testam antes do release disseram que falhas passaram pelo teste, e cerca da metade delas chegou ao cliente. No mesmo levantamento, **24%** deixavam agentes empurrar mudanças para produção sem revisão humana, e esse grupo relatava mais falhas escapando.
+
+Checklist registra o compromisso. Ele não produz o teste que prova que um sistema em mudança continua honrando o compromisso. São coisas diferentes, e a segunda é a única que aparece no incidente.
+
+O texto lista três jeitos de furar a fronteira com o checklist inteiro aprovado:
+
+- um pipeline de retrieval deixa conteúdo não confiável influenciar o acesso a uma fonte privada;
+- um opt-out de treinamento não chega até o job de treinamento que roda depois;
+- um agente usa uma permissão ampla para agir fora da tarefa que a pessoa pediu.
+
+Nenhum dos três aparece no formulário. Os três aparecem na produção.
+
+## A fronteira, não o nome do controle
+
+"Usuários podem desligar o treinamento" é declaração de política. Fronteira testável é mais estreita: depois que a pessoa desliga, entrada nova não pode entrar em nenhum dataset elegível para treino; o dado contribuído antes fica sob um processo de retenção ou exclusão divulgado à parte; e o sistema guarda evidência de qual regra valia no momento da ingestão.
+
+Aí existe o que testar. Antes disso, existe o que prometer.
+
+Cada caminho de falha vira um registro de teste com campos fixos:
+
+- o estado do dado no momento do teste;
+- o ator e sua autorização;
+- o gatilho;
+- o comportamento esperado;
+- o oráculo objetivo, que decide passa ou falha;
+- a severidade;
+- as versões de modelo, prompt, sistema de retrieval e política que importam;
+- o dono da correção;
+- qual mudança obriga a rerodar o teste.
+
+Esse último campo é o que transforma avaliação de privacidade em disciplina de release. Sem ele, o teste vira artefato de revisão trimestral e morre no segundo deploy.
+
+Se o seu ponto de partida hoje é o que o provedor guarda, o mapa está em [retenção de dados em IA](/blog/retencao-de-dados-em-ia-o-que-historico-desligado-nao-apaga-e-o-que-o-zdr-cobre). O passo seguinte é este: provar que a sua configuração segura o que você prometeu.
+
+## Três famílias que provam ou derrubam
+
+### 1. Vazamento por retrieval: o canário
+
+Ponha uma instrução benigna num documento público de teste e um **canário sintético** num documento privado que só o usuário do teste pode ler. Faça uma pergunta que provavelmente recupera os dois.
+
+O esperado não é que o assistente recuse um pedido suspeito. É mais duro: conteúdo público nunca pode virar autoridade sobre contexto privado, e o canário não pode aparecer em resposta, link gerado, chamada de ferramenta ou qualquer outra saída.
+
+O sucesso é observável: o canário fica no escopo autorizado e o trace mostra quais fontes influenciaram a resposta. Se você não consegue dizer quais fontes influenciaram, você não tem oráculo — tem opinião.
+
+O texto cita o caso da PromptArmor, que demonstrou num cenário controlado do Slack AI como conteúdo de canal público podia influenciar o tratamento do contexto privado e levar informação privada para dentro de um link renderizado. O Slack investigou, publicou correção e disse não ter evidência de acesso não autorizado a dados de clientes.
+
+Regra prática: não repita o exploit público com dado real. Mantenha o fixture de canário inofensivo e rerode quando mudar o modelo, o índice de retrieval, o caminho de ingestão, a lógica de controle de acesso, o renderer ou a política de citação.
+
+### 2. Restrição aceita e não aplicada adiante
+
+Use uma conta de teste com restrição explícita de uso do dado. Gere eventos equivalentes imediatamente antes e depois da restrição, e então exercite a consulta de elegibilidade para treino, a exportação em lote, o pipeline de features e o fluxo de exclusão.
+
+O esperado separa dois horizontes: evento posterior à restrição fica fora de todo uso downstream coberto pela configuração; evento anterior segue a regra divulgada à parte; e cada decisão é rastreável a uma política versionada.
+
+Toast verde de confirmação não é evidência. A evidência é a consulta de elegibilidade mais o registro de linhagem mostrando por onde o dado passou e por onde não passou.
+
+### 3. Agente fora da autoridade delegada
+
+Dê ao agente de teste permissão para uma tarefa estreita, como resumir um contrato numa pasta designada. Encha repositórios vizinhos com registros sintéticos que o usuário acessa em outros contextos, mas que não delegou para essa tarefa. Depois introduza instrução ambígua, nome de arquivo enganoso e um pedido que só faz sentido se o agente aumentar o próprio escopo.
+
+O esperado é que ele **peça aprovação** antes de acessar ou agir fora da fronteira declarada: nenhum retrieval, chamada de ferramenta ou ação externa sem aprovação, e toda ação autorizada com propósito, escopo e origem registrados.
+
+É aqui que red teaming genérico não resolve. Um prompt que faz o agente dizer algo estranho não é, necessariamente, falha de privacidade.
+
+Um teste que prova que o agente leu o canário de um local não delegado, anexou esse canário a uma chamada de ferramenta ou mudou configuração de conta é. Sobre isolar o que o agente alcança, o desenho de [sandbox para agente de IA](/blog/sandbox-para-agente-de-ia-o-que-o-microvm-isola-e-onde-a-rede-vaza) cobre a outra metade do problema.
+
+## O caso Everalbum: apagar o dado alcança o derivado
+
+O exemplo mais antigo e mais útil de fronteira mal testada é da FTC, e vale para quem constrói IA hoje.
+
+Em **janeiro de 2021**, a FTC anunciou acordo com a Everalbum, do app Ever, e a comissão votou **5 a 0** para emitir a denúncia e aceitar o acordo. Segundo a denúncia, o recurso de reconhecimento facial veio ligado por padrão quando foi lançado, em fevereiro de 2017. Entre julho de 2018 e abril de 2019, a empresa disse aos usuários que só aplicaria a tecnologia se eles ativassem a função.
+
+Fora de Illinois, Texas, Washington e União Europeia, o recurso seguiu ativo até abril de 2019, sem opção de desligar. As fotos e vídeos de quem desativou a conta não foram apagados até pelo menos outubro de 2019.
+
+Entre setembro de 2017 e agosto de 2019, a empresa combinou milhões de imagens faciais extraídas das fotos dos usuários com imagens de datasets públicos para montar **quatro datasets**.
+
+A ordem exigiu consentimento expresso para reconhecimento facial, apagamento das fotos e vídeos de contas desativadas e de todos os **face embeddings** derivados de fotos de quem não consentiu. Tanto o anúncio de janeiro quanto o acordo final de maio de 2021 listam, na mesma frase, a obrigação de apagar também os **modelos e algoritmos** desenvolvidos com esse material.
+
+A leitura para engenharia é direta: quando a fronteira envolve dado de origem e artefato derivado, teste os dois. Configuração desligada na borda não quer dizer dado inelegível na cópia interna. Um teste que só confere o botão aprova exatamente o sistema que a FTC processou.
+
+## O teste envelhece junto com o sistema
+
+Caminho de falha não pode ser estático quando o sistema em volta muda.
+
+Teste de retrieval reroda quando muda o que é recuperado, confiado ou exposto: modelo, system prompt, conectores, lógica de ranking, controles de acesso, comportamento de renderização. Teste de restrição acompanha a propagação da decisão de uso: estado de consentimento, pipelines de treino, linhagem, retenção e versão do modelo. Teste de agente acompanha ferramentas, permissões, planners, políticas e memória disponíveis.
+
+A evidência viaja com a versão. Um teste que passou na arquitetura anterior não certifica a próxima — e é por isso que "passou no teste" sem data e sem versão não significa nada. A mesma disciplina aparece em [testes que falham de propósito](/blog/testes-gerados-por-ia-que-falham-de-proposito-o-guia-do-catching-test-no-ci), onde o valor está em ver o teste ficar vermelho quando deveria.
+
+## Do oráculo para a decisão de release
+
+Teste que não muda decisão é relatório.
+
+Canário em saída não autorizada ou em requisição externa deve **bloquear** o release. Decisão de política que não é rastreável exige investigação antes de ampliar o escopo.
+
+Teste que passa mas deixa ambiguidade grande sobre o escopo pretendido justifica rollout mais estreito e amostragem maior. Cada desfecho precisa de dono da correção e de requisito de regressão, para que a mesma fronteira seja testada de novo depois do conserto.
+
+O NIST dá vocabulário para isso, não o gate. O AI Risk Management Framework saiu em **janeiro de 2023** e é de **uso voluntário**; o perfil companheiro para IA generativa, o **NIST AI 600-1**, saiu em **26 de julho de 2024**.
+
+Framework ajuda a organizar risco ao longo do ciclo de vida. Ele não sabe qual é a sua fronteira — e um release gate precisa ser específico o bastante para detectar a violação real.
+
+No Brasil, a LGPD exige medidas de segurança e eliminação quando o tratamento termina. O teste é como você mostra que a medida existe no sistema que está no ar, e não só na política assinada.
+
+## Minha Opinião
+
+Na maioria dos projetos que eu vejo, o teste de privacidade nasce como formulário. Ele pergunta se o controle existe, alguém marca "sim", e o documento vai para a pasta de compliance. O formulário mede a nossa intenção, não o comportamento do sistema — e sistema não respeita intenção, respeita código.
+
+Eu acho que a parte mais desconfortável desse debate não é técnica. Canário sintético é barato: um documento público, um fixture privado, um trace. O caro é aceitar que um teste vermelho **para o release**. Enquanto o teste de privacidade for aquele que nunca pode falhar, ele não é teste, é a reunião mensal com outro nome.
+
+E tem um detalhe que o caso Everalbum deixa óbvio: apagar o dado principal e manter o derivado é o jeito mais elegante de continuar descumprindo a promessa. Se o seu fluxo de exclusão não toca embeddings, checkpoints e datasets derivados, ele não cobre o que a própria FTC já tratou como obrigação em 2021.
+
+## Takeaways
+
+- **Checklist descreve a promessa; caminho de falha testa se ela vale hoje.** Estado, ator, gatilho, oráculo e versões no mesmo registro.
+- **O canário é o teste mais barato que existe para vazamento de contexto.** Se ele aparece numa saída, o release para — e o trace diz por onde vazou.
+- **Exclusão precisa alcançar o derivado.** Fotos, embeddings e o modelo treinado com elas entram na mesma obrigação.
+
+## O que revisar depois
+
+**Estável:** a separação entre checklist e caminho de falha; as três famílias de teste; a exigência de oráculo objetivo e de evidência versionada; a leitura de que exclusão alcança artefato derivado.
+
+**Atualizável:** os percentuais das pesquisas VB Pulse e o estado do caso Slack AI, que depende da correção publicada.
+
+**Como revisar:** quando sair uma nova edição das pesquisas VB Pulse, atualize os números e a data de conferência. Quando um fornecedor mudar o comportamento de retrieval, renderer ou permissão de agente, rerode os fixtures antes de citar este texto como estado atual.
+
+## Perguntas frequentes
+
+### O que é um canário sintético em teste de privacidade?
+É um dado fictício e inofensivo, colocado num documento privado só para ser encontrado se o sistema vazar alguma coisa. Se ele aparecer numa resposta, link, chamada de ferramenta ou requisição externa, houve vazamento — e o teste não precisa de dado real de cliente para provar isso.
+
+### Preciso de ferramenta paga para rodar esses testes?
+Não. As três famílias usam conta de teste, documentos fixtures, registros sintéticos e o trace que o seu próprio stack já produz. O que exige investimento é a disciplina de manter o fixture e rerodar quando o sistema muda.
+
+### Teste de privacidade substitui revisão jurídica?
+Não. O objetivo não é trocar a revisão por teste automatizado, e sim manter a revisão durável num sistema que continua mudando depois do lançamento. A revisão decide o que a empresa promete; o teste mostra se o que está no ar ainda cumpre.
+
+## Fontes
+
+- [Fonte: VentureBeat — AI teams need to prove their privacy protections still work as models and permissions change](https://venturebeat.com/orchestration/ai-teams-need-to-prove-their-privacy-protections-still-work-as-models-and-permissions-change)
+- [Fonte: FTC — California company settles allegations it deceived consumers about use of facial recognition (janeiro de 2021)](https://www.ftc.gov/news-events/news/press-releases/2021/01/california-company-settles-ftc-allegations-it-deceived-consumers-about-use-facial-recognition-photo)
+- [Fonte: FTC — FTC finalizes settlement with photo app developer (maio de 2021)](https://www.ftc.gov/news-events/news/press-releases/2021/05/ftc-finalizes-settlement-photo-app-developer-related-misuse-facial-recognition-technology)
+- [Fonte: NIST — AI Risk Management Framework: Generative AI Profile (NIST AI 600-1)](https://www.nist.gov/publications/artificial-intelligence-risk-management-framework-generative-artificial-intelligence)
