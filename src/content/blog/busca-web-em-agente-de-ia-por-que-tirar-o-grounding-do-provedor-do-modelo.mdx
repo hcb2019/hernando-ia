@@ -1,0 +1,144 @@
+---
+title: "Busca web em agente de IA: por que tirar o grounding do provedor do modelo"
+date: "2026-12-01"
+description: "A busca nativa acopla custo, cache e contrato de saída ao modelo. Os números da DoorDash, de onde vem a acurácia e como medir no seu agente."
+excerpt: "93,90% de acurácia a US$ 0,110 por mil consultas, contra 93,40% a US$ 7,90 da busca nativa. O ganho não veio de uma API mais barata: veio de tirar a busca de dentro da chamada do modelo."
+author: "Hernando Candido"
+tags: [Agentes de IA, Grounding, Busca Web, MCP, Custos de Inferência, Cache, Engenharia de IA, DoorDash]
+readingTime: 7
+sponsored: false
+premium: false
+---
+
+**Resposta curta:** grounding desacoplado é tirar a busca web de dentro da chamada do modelo e colocá-la numa camada própria, atrás de uma interface só. Na carga de interpretação de intenção da DoorDash, isso deu **93,90%** de acurácia a **US$ 0,110 por mil consultas**, contra **93,40%** a **US$ 7,90** da busca integrada ao provedor. O número que importa não é o preço: é que separar a busca do modelo devolve três coisas que a busca nativa não entrega — cache reaproveitável, profundidade de retrieval ajustável e um contrato de saída que o parser consegue ler.
+
+Busca nativa é a opção mais fácil de ligar e a mais difícil de governar. Uma chamada sai, uma resposta volta, e o que acontece no meio não é seu.
+
+O time de plataforma GenAI da DoorDash publicou como desmontou esse meio e o que colocou no lugar. Os números e os limites estão abaixo.
+
+## O que a DoorDash publicou
+
+O texto de engenharia saiu em **29 de outubro**. A base acadêmica veio antes: paper no arXiv em **2 de março**, revisado em **3 de maio**, aceito no **SIGIR 2026**.
+
+A carga é interpretação de intenção de busca — consultas como "450 north", que o modelo sem grounding classifica como restaurante e que, com evidência de catálogo e de busca, o sistema resolve como cervejaria artesanal.
+
+Os números de produção, com Gemini Flash como modelo de raciocínio:
+
+- **Retail, 7.988 consultas:** nativa **93,40%** a **US$ 7,90** por mil; DSG com Serper **93,90%** a **US$ 0,110** por mil.
+- **Tail sintético, 2.335 consultas:** nativa **87,62%** a **US$ 10,37** por mil; DSG **87,79%** a **US$ 0,146** por mil.
+
+Leia o que essas colunas cobrem: o custo é só a tarifa do provedor de busca e **exclui a inferência do modelo**. É a metade que o título de 98% esconde.
+
+Em benchmark público a história muda. Ali o DSG fica entre **83% e 86%** de acurácia, contra **87,7%** da busca nativa. A configuração com BrightData chega a **1,6 ponto** de distância por cerca de **11 vezes** menos custo. A com Serper, a mais barata que ainda bate o cenário sem busca, fica abaixo de **US$ 0,70 por mil**.
+
+## De onde vem a acurácia: do catálogo, não da web
+
+A parte mais útil do paper é a ablation no tail, com **4.993 consultas**. A base sem grounding marca **77,7%**.
+
+- Só com grounding no **catálogo próprio**: **86,0%** — salto de **8,3 pontos**.
+- Somando **busca web agêntica**: **89,2%** — mais **3,2 pontos**.
+- Somando **desambiguação de intenção dupla**: **90,7%** — mais **1,5 ponto**.
+
+Fecha em **+13,0 pontos**. O recado é direto: **a web contribui com 3,2 pontos, o catálogo com 8,3**.
+
+Busca genérica não substitui inventário próprio. Ela cobre o que o catálogo não tem — a consulta de cold start, o produto ainda não indexado.
+
+No agregado, o sistema bate o LLM sem grounding em **10,9 pontos** e a produção legada (BERT + LLM) em **4,6 pontos**. Em consulta de cabeça, a acurácia fica perto de **99%**.
+
+![Arquitetura do sistema de grounding multi-fonte da DoorDash: a consulta passa pela recuperação de catálogo, a busca web externa é opcional, as duas evidências entram no prompt do LLM, que prevê intenção primária e secundária, e a camada de desambiguação grava o resultado no cache de produção](https://arxiv.org/html/2603.01486v2/figures/dual_intent_camera_ready.png)
+
+*Imagem: a arquitetura descrita no paper. A busca web entra como fonte opcional, não como a fonte principal.*
+
+## O custo que não aparece na fatura
+
+Numa das chamadas, o prompt pedia apenas o ente final da resposta, sem explicação.
+
+Com busca nativa, o modelo devolveu **245 caracteres** começando com "Based on the search results…". Com o DSG, devolveu **três caracteres**: "Yes.". As duas respostas estavam corretas; só uma era parseável.
+
+No HotpotQA, as respostas com busca nativa do **Claude Sonnet 4** furaram a instrução de responder só o ente em **78,1%** das vezes.
+
+Não é problema de formatação. Ligar a busca mudou o comportamento do modelo, não só o que ele sabia — e o efeito aparece justamente nas chamadas cuja saída é lida como JSON, casada com um enum ou consumida como booleano.
+
+Evidência que entra no stream de geração vira texto para o parser engolir. Evidência que volta como resposta de ferramenta volta separada do raciocínio.
+
+## O ciclo de vida de uma busca
+
+A ordem dos passos é o que produz a economia:
+
+- **Normalizar** a consulta, para que paráfrases triviais caiam no mesmo registro de cache.
+- **Cache exato**, depois **cache semântico**. Acertou, retorna sem chamar provedor.
+- **Cadeia de fallback** só quando os dois erram; timeout avança para o próximo provedor sozinho.
+- **Normalizar a resposta** para título, URL de origem e trecho.
+- **Escrever nos dois caches**, com escopo por provedor e tempo de vida ajustado à velocidade com que aquela resposta envelhece.
+- **Devolver resposta estruturada**, que é o que preserva o contrato de saída.
+
+Cada passo emite telemetria: ramo tomado, provedor, latência e custo. Sem isso, você não sabe se a conta subiu por volume, por provedor caro ou por cache frio.
+
+Provedores entram por adaptador YAML — endpoint, template de requisição, mapeamento de resposta e metadados de custo — sem mexer no código da aplicação. A busca nativa pode ser registrada como mais um provedor, atrás da mesma interface. Esse desenho de chamada sem sessão é o que o [MCP sem estado](/blog/mcp-sem-estado-o-que-muda-no-protocolo-e-como-rodar-um-servidor-python) formaliza.
+
+## Onde o dinheiro é economizado de fato
+
+A comparação de cache é a parte que passa batida:
+
+- **Cache frio:** 6,2% de acerto, **US$ 0,7385** por mil, **4.570 ms** de latência média.
+- **Cache quente:** 99,4% de acerto, **US$ 0,0045** por mil, **1.465 ms** — **68%** menos latência.
+
+O paper explica o aquecimento: o sistema roda em **batch offline com cache** e cobre **95,9% das buscas diárias**. Erro de cache cai para um classificador BERT online, o que preserva a cobertura.
+
+Ou seja, o ganho de 98% não é uma API mais barata que a do provedor. É uma arquitetura em que a maior parte das consultas nunca chega a um provedor ao vivo.
+
+E o cache compartilhado acumula: uma consulta resolvida num fluxo serve outro fluxo parecido sem custo novo. É a mesma lógica de reaproveitamento que vale para o [KV cache do agente](/blog/cache-engineering-o-que-apagar-do-kv-cache-do-agente-e-o-que-nunca-cortar), só que do lado da evidência.
+
+## Profundidade de retrieval é parâmetro, não default
+
+Decoupar transforma um número que era decisão do fornecedor em variável sua.
+
+Em três modelos no SimpleQA, subir de **2 para 6 resultados** levou a média de **78,7% para 84,9%** — **6,2 pontos**. Subir para **10** acrescentou só **0,6 ponto**, chegando a **85,5%**.
+
+Tem um joelho na curva, entre 6 e 10. Quem paga por resultado depois do joelho compra latência e custo sem acurácia.
+
+## Onde a busca nativa ganha
+
+O próprio time lista o que não funcionou, e é isso que dá credibilidade ao resto.
+
+- **Notícia recente:** no FreshQA, a busca nativa bateu o DSG nos **cinco modelos** testados. A pilha do provedor tem vantagem de indexação que API genérica não iguala sempre.
+- **Multi-hop:** no HotpotQA, os dois lados deram ganho modesto. Raciocínio profundo pede retrieval iterativo, não uma chamada só — o mesmo limite que aparece no [agente de pesquisa](/blog/agente-de-pesquisa-por-que-remover-o-planejador-e-o-subagente-por-consulta).
+- **Verbosity:** mitigada, não resolvida. Fechar de vez exige validador de contrato no gateway.
+- **Dependência de terceiros:** você passa a depender da estabilidade e do preço de fornecedor externo, e tarifa nova desloca a comparação.
+
+Sobre esse último ponto, a frase que deveria estar em todo resumo do caso é do próprio post: **o resultado durável é a interface, não o preço**.
+
+## Como medir no seu agente
+
+- **Custo por mil consultas, sem inferência.** Misturar tarifa de busca com token de modelo esconde a economia que você quer medir.
+- **Acerto de cache frio e quente.** Uma passada em cada estado; a diferença é o tamanho real do ganho.
+- **Varredura de profundidade.** Rode 2, 4, 6, 8 e 10 resultados no seu dado e ache o seu joelho.
+- **Taxa de violação de contrato.** Conte respostas fora do schema, com e sem busca ligada.
+- **Fatia de frescor separada.** Notícia recente e pergunta estável não pertencem ao mesmo cache.
+
+A pergunta útil não é qual busca é melhor, é **quem precisa ver essa etapa** — o mesmo raciocínio de [roteamento de modelos LLM](/blog/roteamento-de-modelos-llm-como-equilibrar-custo-latencia-e-qualidade-em-producao) e de [tool retrieval](/blog/tool-retrieval-schemas-de-ferramenta-sob-demanda-e-a-conta-que-pode-crescer).
+
+## Perguntas frequentes
+
+### O que é grounding desacoplado?
+Separar a recuperação de evidência do raciocínio. A busca vira serviço atrás de uma interface comum, com cache, fallback e normalização próprios, e o modelo troca sem levar a integração de busca junto.
+
+### Desacoplar a busca piora a acurácia?
+Em produção, não: 93,90% contra 93,40%. Em benchmark público, um pouco: 83% a 86% contra 87,7%. Benchmark público premia frescor, que é onde a busca nativa é mais forte.
+
+### Quando vale manter a busca nativa do provedor?
+Quando a pergunta é sobre as últimas horas: no FreshQA, a nativa ganhou dos cinco modelos. Para o resto, perder cache, profundidade ajustável e contrato de saída pesa mais que a conveniência.
+
+### Dá para fazer isso sem MCP?
+Dá. O gateway fala MCP porque o protocolo já define como uma ferramenta devolve resposta estruturada, mas o que importa é a fronteira: busca como serviço, com schema normalizado e cache por provedor.
+
+## O que revisar depois
+
+O mecanismo dura: cache antes do provedor, fallback configurado, profundidade como parâmetro, resposta estruturada. O que envelhece são os preços — US$ 0,110 por mil consultas é uma foto de outubro de 2026.
+
+Vale reler a ablation quando sair versão nova do paper: o peso da web depende de quão incompleto é o catálogo do seu domínio. Com inventário maduro, a web deve valer menos ainda.
+
+## Fontes
+
+- [DoorDash Engineering: How DoorDash Reduced LLM Search Costs by 98% Without Losing Accuracy](https://careersatdoordash.com/blog/how-doordash-reduced-llm-search-costs-by-98-without-losing-accuracy/)
+- [arXiv 2603.01486: Agentic Multi-Source Grounding for Enhanced Query Intent Understanding — A DoorDash Case Study](https://arxiv.org/abs/2603.01486)
