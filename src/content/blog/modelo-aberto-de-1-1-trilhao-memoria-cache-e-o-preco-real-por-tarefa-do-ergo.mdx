@@ -1,0 +1,106 @@
+---
+title: "Modelo aberto de 1,1 trilhão: memória, cache e o preço real por tarefa do Ergo"
+date: "2026-12-02"
+description: "O Ergo tem 1,1 trilhão de parâmetros, 55B ativos e 626 GB em MXFP4. A conta não é a do benchmark: é memória, cache de 30 minutos e token de saída."
+excerpt: "626 GB só de pesos, 55B ativos por token e um cache que custa US$ 1,25 para escrever e US$ 0,03 para ler. O que isso muda na conta de quem vai rodar o Ergo."
+author: "Hernando Candido"
+tags: [Modelos Abertos, MoE, Inferência de LLM, Custo de Inferência, Amazon Ergo, Bedrock, Quantização, Engenharia de IA]
+readingTime: 7
+sponsored: false
+premium: false
+---
+
+**Resposta curta:** o Ergo é um MoE de **1,1 trilhão de parâmetros totais e 55 bilhões ativos por token**, com **1 milhão de tokens de contexto** e pesos abertos em **626 GB** (MXFP4), **1,17 TB** (MXFP8) e **2,22 TB** (BF16). No Bedrock, custa **US$ 1 por milhão de entrada e US$ 3 de saída**, com leitura de cache a **US$ 0,03**. Esses números decidem mais sobre o seu projeto do que qualquer linha de benchmark.
+
+## O que foi publicado, sem adjetivo
+
+- **Arquitetura:** MoE com **256 experts roteados por camada (8 ativos) mais 1 compartilhado**.
+- **Janela e pesos:** 1.048.576 tokens de contexto, até 128K de saída, e **626 GB** (MXFP4), **1,17 TB** (MXFP8) ou **2,22 TB** (BF16) para baixar.
+- **Bedrock:** mais de **400 tokens de saída por segundo**, com retenção zero. No **Turbo**, 2.200 tokens por segundo no Trainium3SR, em preview limitado, com preço a ser anunciado.
+- **Licença:** Amazon Ergo Open-Weights License, gratuita, uso comercial sob política de uso aceitável.
+
+O fornecedor não fecha um detalhe: o cartão no Hugging Face diz corte de conhecimento em **junho de 2026**, a página do Bedrock diz **maio de 2026**. Duas páginas oficiais, um mês de diferença — quem avalia cobertura de conhecimento mede.
+
+## A conta que separa aberto de rodável
+
+Abrir os pesos não é caber em algum lugar: os 626 GB são o piso, e só de pesos.
+
+Divida 626 GB pelos 141 GB de uma H200: dá **4,4**, ou **cinco placas só para os pesos**, antes de KV cache, ativação e folga. Conta minha, com o tamanho do cartão. Em MXFP8 quase dobra; em BF16, multiplica por 3,5.
+
+O que decide o deploy não está no cartão: **o KV cache de 1M tokens**. Sem número de camadas nem de cabeças publicado, essa conta sai do seu arquivo de configuração e de uma medição — usar 1M de contexto não custa a memória de 8K.
+
+Com memória apertada, o caminho alternativo é streaming de experts: o post [180B em 32 GB](/blog/180b-em-32-gb-como-o-expert-streaming-roda-um-moe-maior-que-a-memoria) mostra o preço em latência.
+
+## Por que 55B ativos deixam o modelo rápido
+
+O compute por token acompanha o **ativo**: 55B. A memória acompanha o **total**: 1,1T. É a distinção que o [post sobre MoE](/blog/mixture-of-experts-o-que-sao-modelos-esparsos-e-por-que-78b-cabem-em-1-gpu) já faz, agora com dois dígitos a mais.
+
+Por isso o anúncio é verdadeiro nos dois sentidos: **400 tokens por segundo** e **626 GB de pesos**. A velocidade vem do caminho que cada token percorre; o tamanho, do que fica parado.
+
+Os **2.200 tokens por segundo** só existem no Turbo, em **Trainium3SR** (Trainium3 mais um chip de SRAM para a fase de geração), em preview limitado e sem preço. É demonstração de hardware, não capacidade comprável.
+
+## O preço tem quatro colunas, não duas
+
+O cartão do Bedrock publica quatro colunas:
+
+- **Global CRIS:** US$ 1,00 de entrada, US$ 3,00 de saída, US$ 0,03 de leitura de cache, US$ 1,25 de escrita de cache, TTL de 30 minutos. No **US CRIS**, 10% mais: US$ 1,10, US$ 3,30, US$ 0,033 e US$ 1,375.
+- **Flex e Batch:** mesma tarifa do Standard; lote não é desconto aqui.
+
+A leitura de cache é **33 vezes** mais barata que a entrada nova. A escrita custa **25% mais** que a entrada e expira em 30 minutos. A pergunta passa a ser quantas vezes esse prefixo será reusado na meia hora.
+
+Conta de agente típico: 100 mil tokens de entrada, 95% em cache, 2 mil de saída. A primeira chamada sai por **US$ 0,1297**, 22% mais cara que os US$ 0,106 sem cache. A segunda, dentro do TTL, sai por **US$ 0,0139**, 87% mais barata. Conta minha, com os preços publicados: **o cache só paga da segunda chamada em diante**.
+
+E a coluna que quase ninguém olha: **saída custa 3x a entrada**. O cartão avisa que o Ergo sempre raciocina, o que gasta mais tokens de saída em tarefa simples. Em tarefa fácil, o custo por tarefa sobe pela saída — e é por isso que a Amazon publica **US$ 1,41 e 14,3 minutos por tarefa** no AI SWE interno, rodado por ela.
+
+## O que a manchete pula nos benchmarks
+
+O material da Amazon é mais honesto que os resumos. Três leituras:
+
+- **DeepSWE: 74,2%**, e a própria tabela põe o Ergo em **#2**, atrás do Kimi K3.1 Pro (77,9%). O #1 do anúncio é entre os abertos **dos EUA**; o recorte está na mesma frase.
+- **Terminal-Bench 4.0: 46,2%** contra **63,3%** do Kimi. **Terminal-Bench Science 0.1: 21,3%** contra **67,9%** do GPT-6 Astra. Lacunas de 17 e 46 pontos.
+- **FMR-Bench AI SWE (interno): 65,4%** contra **85,3%** do Opus 5.5 e **80,8%** do GPT-6 Astra. O Ergo ganha do GPT-5.5 (55,3%) e do Opus 4.8 (40,8%), geração anterior.
+
+![Gráfico do cartão do modelo com as notas do Ergo em DeepSWE, FrontierSWE v2, Terminal-Bench 4.0, FMR-Bench e benchmarks de trabalho profissional, comparadas a modelos abertos e fechados](https://huggingface.co/Amazon-FMR/Ergo/resolve/main/assets/benchmarks.png)
+
+Onde a Amazon rodou, o número é dela; a daga marca leaderboard independente.
+
+Resumo: **forte em código agêntico, médio em ciência, atrás dos fechados atuais em primeira tentativa**.
+
+## Aberto aqui tem cláusula
+
+A licença é gratuita e permite rodar, ajustar, redistribuir e vender. Não é open source no sentido da OSI, e tem uma cláusula que importa para quem revende inferência:
+
+- **Modelo como serviço** com receita acima de **US$ 20 milhões** em 12 meses exige acordo separado por escrito com a Amazon antes de oferecer o modelo via API.
+- Uso interno, pesquisa e produto que embute o modelo ficam fora.
+- É proibido usar o modelo para tentar reconstruir os dados de treino.
+
+Para self-host, o cartão lista **SGLang e vLLM desde o primeiro dia**, o que é a parte boa. A parte chata: **só texto**, **sempre raciocina** e a responsabilidade de avaliar e proteger a implantação é sua.
+
+## O que eu faria no seu lugar
+
+Se o trabalho é código agêntico e o volume é modesto, o caminho é Bedrock com **cache explícito no prefixo estável**: system prompt e ferramentas que não mudam entre chamadas. Sem isso, você paga 33 vezes pela mesma informação a cada turno.
+
+Com exigência de residência de dados, veja a região antes do benchmark: o modelo está em **cross-region US Geo e Global**, e **in-region não é suportado**.
+
+Vai revender inferência? A cláusula dos US$ 20 milhões entra na planilha. Vai self-host? O número inicial não é o benchmark: é **626 GB**, mais o KV cache que você medir com o seu contexto.
+
+## Perguntas frequentes
+
+### Dá para rodar o Ergo em uma máquina só?
+Não. Só os pesos em MXFP4 somam 626 GB. Uma H200 tem 141 GB, então são pelo menos cinco placas apenas para os pesos.
+
+### Por que 55B ativos se o modelo tem 1,1 trilhão de parâmetros?
+Porque cada token passa por 8 dos 256 experts roteados por camada, mais o compartilhado. O compute segue os 55B ativos; a memória segue o 1,1T total.
+
+### O cache de prompt vale a pena?
+Vale quando o mesmo prefixo é reusado em 30 minutos. A escrita custa US$ 1,25 por milhão e a leitura US$ 0,03: a primeira chamada fica mais cara e, da segunda em diante, a economia chega a 87% no exemplo.
+
+## Fontes
+
+- [Fonte: Amazon — Introducing Amazon Ergo](https://www.aboutamazon.com/amazon-ergo)
+- [Fonte: Hugging Face — Amazon-FMR/Ergo, cartão do modelo](https://huggingface.co/Amazon-FMR/Ergo)
+- [Fonte: Amazon Bedrock — Ergo-1.0 model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html)
+- [Fonte: Amazon Ergo Open-Weights License](https://huggingface.co/Amazon-FMR/Ergo/blob/main/LICENSE.md)
+- [Fonte: TechCrunch — Amazon releases its first open-weight model, Ergo](https://techcrunch.com/2026/12/01/amazon-releases-its-first-open-weight-model-ergo-to-protect-enterprise-exhaust/)
+- [Fonte: VentureBeat — Amazon debuts open weights AI model Ergo](https://venturebeat.com/technology/amazon-debuts-open-weights-ai-model-ergo-running-at-up-to-2-200-tokens-per-second-on-its-trainium-chips)
+- [Fonte: SGLang Cookbook — Ergo](https://docs.sglang.io/cookbook/autoregressive/Amazon/Ergo)
