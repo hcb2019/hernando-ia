@@ -1,0 +1,96 @@
+---
+title: "Criptografia pós-quântica na prática: inventário, TLS 1.3 e o prazo de 2030"
+date: "2026-12-03"
+description: "A NSA pediu migração imediata e oito big techs assinaram o mesmo pedido. As datas já existiam: 2027, 2030 e 2035. O primeiro passo é inventário, não algoritmo."
+excerpt: "Três documentos em dois dias pediram a mesma coisa: acelerar a migração pós-quântica. O trabalho que rende começa antes do algoritmo, na lista de onde a criptografia é usada hoje."
+author: "Hernando Candido"
+tags: [Criptografia Pós-Quântica, Segurança, TLS, PKI, NSA, NIST, ML-KEM, Infraestrutura, Engenharia de IA]
+readingTime: 9
+sponsored: false
+premium: false
+---
+
+**Resposta curta:** em **2 de dezembro de 2026**, a NSA publicou um aviso pedindo que donos, operadores e fornecedores de sistemas de segurança nacional **acelerem imediatamente** a migração para criptografia pós-quântica. No mesmo dia, **oito empresas** — Amazon, Anthropic, Apple, Cloudflare, Google, Microsoft, OpenAI e Oracle — assinaram um comunicado de apoio à orientação do governo dos EUA. Os prazos não são novos: **1º de janeiro de 2027** para aquisições novas, **31 de dezembro de 2030** para o que não suporta a suíte CNSA 2.0 e **2035** para o resto. O que muda é o motivo declarado. E a primeira ação recomendada não é trocar algoritmo: é **saber onde criptografia é usada hoje**.
+
+## O que saiu nesta semana, em três documentos
+
+Os três dizem a mesma coisa em registros diferentes. O comunicado do governo, publicado pela CISA, afirma que modelos de fronteira "demonstraram a capacidade de resolver alguns dos problemas mais complexos e até então não resolvidos da matemática" e que empresas americanas "divulgaram descobertas que afetam a segurança de parte da criptografia em uso hoje". O aviso da NSA pede aceleração imediata e dá o motivo: "adversários já estão coletando informação cifrada para decifrar quando a capacidade existir". As oito empresas assinaram apoio, sem prazo próprio.
+
+O limite do alerta faz parte do fato e quase nunca é citado. O mesmo comunicado do governo diz que, na avaliação atual, os avanços recentes **não representam ameaça imediata e generalizada**. É preparação, não anúncio de quebra. E um criptógrafo ouvido pelo VentureBeat argumenta que a ameaça pode não exigir computador quântico nenhum.
+
+## As datas já estavam no calendário
+
+Nada disso começou agora. O FAQ da CNSA 2.0, de outubro de 2026, lista o cronograma que a indústria já conhecia:
+
+- **1º de janeiro de 2027:** algoritmos CNSA 2.0 obrigatórios em toda aquisição nova de sistema de segurança nacional, com novas implantações em conformidade.
+- **31 de dezembro de 2030:** equipamento e serviço que não suportam CNSA 2.0 saem de operação, salvo exceção formal. É também quando a NSA espera a criptografia pós-quântica por padrão na prática.
+- **Fim de 2031:** sistemas federais civis de alto valor (ordem executiva 14412), com confidencialidade pós-quântica até 2030 e assinaturas até 2031.
+- **2035:** meta do memorando NSM-10, e o ano em que o NIST tira algoritmos vulneráveis dos próprios padrões, segundo o IR 8547.
+
+Hardware comprado hoje é o parque que vai operar em 2030. É essa sobreposição que transforma um aviso de dezembro em dois anos de engenharia.
+
+## As seis ações, na ordem em que a NSA mandou fazer
+
+O aviso é curto — sete páginas — e organiza as ações por alcance, não por dificuldade. Ganho rápido e amplo primeiro.
+
+1. **Inventário de onde a criptografia é usada.** Enumerar sistemas internos e expostos que usam criptografia — TLS, IPsec, SSH, PKI, assinatura de código, Wi-Fi, credenciais — e registrar, por sistema, qual algoritmo faz estabelecimento de chave, assinatura e certificado. Marcar o que está fora da CNSA 2.0 e da 1.0: DSA, curvas diferentes de P-384 e P-521, EdDSA, grupos Diffie-Hellman depreciados. Entregável: produto, fabricante, patch, dono e onde o algoritmo roda.
+2. **TLS 1.3 com perfil aprovado.** Habilitar PQC onde já existir e, onde não existir, o mais forte dos clássicos aprovados. Troca de chave híbrida segue a RFC 10024, de agosto de 2026, com três grupos: X25519MLKEM768, SecP256r1MLKEM768 e SecP384r1MLKEM1024. Remover curvas fracas e grupos DH depreciados, validar e documentar; onde 1.3 não for possível, TLS 1.2 sob a CNSA 1.0. O próprio documento alerta: TLS 1.3 negocia o estabelecimento de chave à parte — não é só ligar o 1.3.
+3. **Autoridades certificadoras e raízes de confiança pós-quânticas.** Sem infraestrutura que processe a criptografia nova, não há migração. Ao atualizar, verificar RSA de 3K ou P-384 como base das raízes.
+4. **Certificados, PKI e assinatura de código.** Revisar X.509, autoridades, cadeias e identidades; reemitir, reassinar software e firmware, remover âncoras antigas. É a ação de maior alcance: toca identidade, TLS, distribuição de software e cadeia de confiança de uma vez.
+5. **Atualizar software e firmware.** Aplicar primeiro no que é amplamente distribuído ou exposto; testar antes de produção e configurar o produto para usar só o perfil aprovado. A frase do documento é literal: não deixe defaults não-PQC no lugar.
+6. **Triagem do que não atualiza.** Plano com produto, algoritmo, criticidade e caminho; isolar ou segmentar onde der; detecção ao vivo de criptografia fraca, alimentando a priorização seguinte.
+
+## O inventário é a parte que dá para começar hoje
+
+A ordem não é acidental: sem a lista, cada ação seguinte vira tentativa.
+
+São duas camadas. A que você negocia é o grupo de troca de chave que sai do seu TLS hoje — um cliente aberto responde por endpoint em segundos, e a captura abaixo é o que essa resposta parece no navegador. A que você esqueceu é a que consome prazo: firmware de switch, biblioteca embutida no agente do cliente, assinatura do pacote de atualização, certificado de mTLS emitido em 2019. Dependência não aparece em `git grep`.
+
+![Captura da página pública de teste de acordo pós-quântico da Cloudflare no Firefox 135, mostrando o grupo X25519MLKEM768 negociado](https://upload.wikimedia.org/wikipedia/commons/4/4d/Cloudflare_Post-Quantum_Key_Agreement_on_Firefox_135.0_screenshot.webp)
+
+## O detalhe que quase ninguém anota: firmware e raiz de confiança
+
+Este é o trecho que separa quem entendeu o prazo de quem só leu a manchete. O FAQ diz que, em muitos casos de assinatura de firmware, o algoritmo de validação não é fácil de atualizar e fica travado pela vida útil do sistema. Mesmo em equipamento projetado para agilidade criptográfica, a raiz de confiança pós-quântica pode ser necessária anos antes do resto do sistema migrar.
+
+Consequência para compra: equipamento adquirido hoje sem raiz preparada pode virar substituição obrigatória em 2030. Por isso o aviso manda exigir CNSA 2.0 na aquisição e, se o produto não estiver pronto, compromisso contratual do fornecedor com plano realista.
+
+## O que isso muda para quem programa no Brasil
+
+Nada aqui é obrigação legal brasileira: os prazos são dos EUA. O que atravessa a fronteira é a pilha.
+
+- **O TLS que você termina não é seu.** Se o HTTPS acaba em CDN, balanceador gerenciado ou nuvem, o grupo negociado é escolha do provedor.
+- **Ordem de assinatura importa.** Quem valida precisa reconhecer o algoritmo novo antes de você assinar com ele; é por isso que o aviso manda instalar as atualizações de fornecedor.
+- **Dado com retenção longa é o alvo literal** do coletar-agora-para-decifrar-depois: prontuário, histórico financeiro, backup fiscal. O prazo de guarda costuma passar do prazo de migração.
+- **Credencial curta não substitui transporte.** O [cofre de identidade de agente](/blog/identidade-de-agente-delegacao-impersonacao-e-o-token-de-curta-duracao) já inclui criptografia pós-quântica, mas isso encurta a janela de exposição, não troca o algoritmo do canal. [Segurança em MCP](/blog/seguranca-em-mcp-ssrf-permissoes-e-o-ataque-que-atravessa-protocolos) mostra o mesmo padrão: confiança herdada é onde a falha mora.
+
+## O que é estável e o que muda
+
+- **Estável:** a ordem inventário antes de algoritmo, a mecânica do TLS 1.3 com estabelecimento de chave configurado à parte, os três grupos híbridos da RFC 10024, a distinção entre estabelecimento de chave e assinatura, e o travamento de firmware e raiz de confiança no hardware.
+- **Atualizável:** quais produtos já entregam PQC, disponibilidade de autoridades certificadoras pós-quânticas no mercado, prazos por tipo de equipamento e o status de Falcon e HQC, que o NIST ainda está padronizando depois dos três FIPS de agosto de 2024.
+
+Na prática: quem espera o próximo comunicado para começar não migra; quem já tem a lista, sim.
+
+## Perguntas frequentes
+
+### ML-KEM e ML-DSA resolvem a mesma coisa?
+Não. ML-KEM, o FIPS 203 publicado em 13 de agosto de 2024, faz estabelecimento de chave — o handshake. ML-DSA, o FIPS 204, faz assinatura digital. Um protege o canal, o outro prova autoria. Sistema que migra só um dos dois fica com metade do problema resolvido.
+
+### Migro direto para pós-quântico ou uso híbrido?
+Híbrido é o caminho recomendado pelo próprio aviso quando falta PQC nativo: combina o clássico com o pós-quântico, e o segredo só quebra se os dois caírem. A RFC 10024 padroniza exatamente isso para TLS 1.3, com três grupos definidos.
+
+### Preciso seguir a CNSA 2.0?
+Só se você opera sistema de segurança nacional dos EUA. Para todo o resto, o padrão é o do NIST: FIPS 203, 204 e 205. A CNSA 2.0 é a suíte que a NSA exige dentro do seu escopo, com parâmetros próprios, como ML-KEM-1024 e ML-DSA-87.
+
+## Fontes
+
+- [Fonte: NSA — Immediate Actions to Push Toward Post-Quantum (CSA, dezembro de 2026)](https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF)
+- [Fonte: NSA — NSA Advises Immediate Transition to Post-Quantum Cryptography (2 de dezembro de 2026)](https://www.nsa.gov/Press-Room/Press-Releases-Statements/Press-Release-View/Article/4662430/nsa-advises-immediate-transition-to-post-quantum-cryptography-to-protect-nation/)
+- [Fonte: CISA — Joint Statement on Recent Advances in Cryptographic and Cybersecurity Capabilities](https://www.cisa.gov/news-events/news/joint-statement-recent-advances-cryptographic-and-cybersecurity-capabilities)
+- [Fonte: OpenAI — Joint statement on transition to post-quantum cryptography (2 de dezembro de 2026)](https://openai.com/index/joint-statement-post-quantum-cryptography)
+- [Fonte: NSA — CNSA 2.0 and Quantum Computing FAQ (outubro de 2026, versão 2.2)](https://media.defense.gov/2022/Sep/07/2003071836/-1/-1/0/CSI_CNSA_2.0__FAQ_v2.2.PDF)
+- [Fonte: NIST — FIPS 203, ML-KEM (13 de agosto de 2024)](https://csrc.nist.gov/pubs/fips/203/final)
+- [Fonte: NIST — FIPS 204, ML-DSA (13 de agosto de 2024)](https://csrc.nist.gov/pubs/fips/204/final)
+- [Fonte: NIST — Projeto de Criptografia Pós-Quântica](https://csrc.nist.gov/projects/post-quantum-cryptography)
+- [Fonte: IETF — RFC 10024, Hybrid Key Agreement Mechanisms for TLS 1.3](https://www.rfc-editor.org/rfc/rfc10024.txt)
+- [Fonte: VentureBeat — NSA cites AI discoveries in encryption warning](https://venturebeat.com/security/nsa-cites-ai-discoveries-in-encryption-warning-as-a-cryptographer-says-the-threat-may-not-require-quantum-computers)
+- [Imagem: Wikimedia Commons — captura do teste pós-quântico da Cloudflare no Firefox 135](https://commons.wikimedia.org/wiki/File:Cloudflare_Post-Quantum_Key_Agreement_on_Firefox_135.0_screenshot.webp)
