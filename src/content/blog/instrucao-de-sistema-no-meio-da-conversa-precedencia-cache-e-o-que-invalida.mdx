@@ -1,0 +1,137 @@
+---
+title: "Instrução de sistema no meio da conversa: precedência, cache e o que invalida"
+date: "2026-12-04"
+description: "A API do Gemini aceita instrução de sistema no meio da sessão. O que muda na autoridade da regra, no cache de prefixo e na conta de cada turno."
+excerpt: "Trocar regra ou ferramenta no meio da sessão deixou de exigir gambiarra. O que a API nova garante, o que ainda invalida o prefixo e por que a regra na mensagem do usuário não é equivalente."
+author: "Hernando Candido"
+tags: [Agentes de IA, Gemini API, Prompt Caching, Engenharia de Contexto, Segurança de Agentes, Custos de Inferência]
+sponsored: false
+premium: false
+readingTime: 7
+---
+
+**Resposta curta:** desde **3 de dezembro de 2026**, a API do Gemini aceita trocar a instrução de sistema e a lista de ferramentas **no meio da conversa** sem reencodar o histórico — a mudança entra como um passo próprio, o `system_input`, logo antes da mensagem do usuário daquele turno. O ganho não é de texto: é de **nível de autoridade** e de **prefixo de cache**.
+
+E o detalhe que decide a conta está na doc de caching, não no anúncio: `previous_interaction_id` preserva **só os turnos**. `tools`, `system_instruction` e `generation_config` são escopo de cada interação e precisam ser reenviados idênticos, senão o prefixo muda e o cache morre calado.
+
+![Captura do anúncio da Google mostrando o campo de instrução e ferramentas no meio da conversa, com a legenda de que a mudança é feita sem resetar o cache](https://storage.googleapis.com/gweb-uniblog-publish-prod/images/inline_option_2_infra_2352x1458.width-1200.format-webp.webp)
+
+## O que a Google liberou
+
+Está em **preview público**, na Interactions API, pelo endpoint **v1beta**, em **todos os modelos Gemini 4**. O suporte no Gemini Enterprise Agent Platform ainda não saiu.
+
+- **Um `system_input` por turno**, logo antes do `user_input`.
+- **Mesma autoridade** da instrução de topo, com **precedência sobre mensagens do usuário**, e turnos anteriores elegíveis ao preço cacheado.
+- **Regras convivem**: instruções sobre assuntos diferentes permanecem ativas juntas.
+- **Conflito por recência**: quando a nova contradiz a anterior, o modelo favorece a mais recente.
+
+Cada `system_input` fica no histórico como passo próprio, ao lado de `user_input` e `model_output`. **Mudança de regra vira evento auditável**, com ordem e autor na trilha da interação.
+
+## As duas gambiarras que existiam
+
+Quem roda agente longo já fez uma das duas. O anúncio lista ambas, o que é raro e útil.
+
+A primeira: **mandar a regra nova como mensagem do usuário**, para não mexer no prefixo. Resolve o cache e falha na autoridade: o post diz que essas instruções "não carregam o mesmo peso" da instrução de topo — e acrescenta o problema pior, que é **o usuário poder imitá-las**. A regra foi parar no mesmo degrau em que qualquer pessoa digita.
+
+A segunda: **reescrever a instrução ou a lista de ferramentas**. Cache invalidado, histórico reprocessado, latência na proporção da conversa.
+
+O aprendizado que sobrevive à versão da API: **autoridade não é propriedade do texto, é do canal**. "Modo somente leitura" não vale por estar em maiúscula; vale por ter entrado num caminho que o usuário não escreve.
+
+## O que realmente invalida o cache
+
+O cache casa o request **do primeiro token em diante**: o primeiro que diverge quebra tudo depois. O Gemini 4 serializa em quatro blocos, nesta ordem:
+
+1. **Configuração do modelo e ferramentas de servidor.** O `thinking_level` vem primeiro — mudá-lo derruba **100% do prefixo**.
+2. **Ferramentas e declarações de função.** Contraintuitivo e caro: são serializadas **antes** da instrução de sistema.
+3. **`system_instruction`.** Depois de todas as declarações de ferramenta.
+4. **Histórico e input.** Turnos antigos primeiro; schema de `response_format` e grounding entram logo antes do último turno.
+
+A consequência é simétrica e fácil de errar. **Mexer em ferramenta não diferida invalida ferramentas, instrução de sistema e todo o histórico.** **Mexer só na instrução de sistema invalida o histórico abaixo dela**, mas deixa o prefixo de ferramentas intacto.
+
+É por isso que manter a lista de topo idêntica e trocar ferramenta por `added_tools` e `removed_tools` não é estilo: é o único jeito de mexer no catálogo sem derrubar o turno inteiro.
+
+Outro detalhe de arquitetura: no Gemini 4 **não existe cache explícito** — isso só existe em Gemini 3 e 2.5 pelo `generateContent`. O desconto do implícito no Gemini 4 é de **95% no token de entrada**, em todas as faixas, com piso de **4.096 tokens**.
+
+## A janela de 2.050 tokens e a conta que ela produz
+
+Cache de conversa não é "tudo o que veio antes". No Gemini 4, **toda requisição recomputa os últimos 2.050 tokens a preço cheio**, e o turno anterior só é cacheado por inteiro quando o novo turno acrescenta pelo menos 2.050 tokens.
+
+A documentação dá dois exemplos com números fechados, e eles explicam dois comportamentos que parecem bug:
+
+- **Prefixo de 10.000 tokens, follow-up de 400** (resposta curta mais pergunta): **7.950 cacheados**, **2.450 cobrados** a preço cheio — os 2.050 da janela mais os 400 novos.
+- **Prefixo de 10.000 tokens, turno de agente com 3.200** (raciocínio, chamada e resultado de ferramenta): **10.000 cacheados**, **3.200 cobrados**.
+
+Traduzindo: **chat curto não cacheia bem; agente com ferramenta cacheia**. Quem mede economia num chatbot de mensagens curtas e não vê desconto não está com bug — está com turnos menores que a janela.
+
+E cache não é contexto: token cacheado conta **1:1** no limite de tokens por minuto e no tamanho da janela. O desconto aparece no preço, não na cota.
+
+## Ferramentas: trocar sem reescrever a lista
+
+`added_tools` e `removed_tools` vão dentro do mesmo passo `system_input`. Quando o passo traz os dois campos, a API processa as remoções **antes** das adições — o que permite substituir uma definição no lugar, sem duas rodadas.
+
+Duas limitações declaradas no post valem para o desenho do agente: só **ferramentas de função** entram por esses campos, **não ferramentas de servidor MCP**; e a atualização vale até um `system_input` posterior mudar de novo. Se o problema é catálogo grande desde o início, o caminho complementar é [carregar schema sob demanda com tool retrieval](/blog/tool-retrieval-schemas-de-ferramenta-sob-demanda-e-a-conta-que-pode-crescer).
+
+Uma dica de operação do próprio anúncio: ao remover uma ferramenta, mande uma nota de texto curta explicando o motivo. O modelo passa a explicar por que a ação sumiu, em vez de inventar.
+
+## O que a API não resolve
+
+O parágrafo mais importante do anúncio é o de segurança, e é fácil de pular porque vem depois do código. A letra: `system_input`, `added_tools` e `removed_tools` **orientam o comportamento** e servem como **controles de orquestração**; a aplicação continua obrigada a **autorizar cada chamada de função no backend** e a **manter conteúdo externo ou do usuário final fora do `system_input`**.
+
+Duas conclusões que valem projeto:
+
+- **Remover ferramenta não é autorização.** Tirar `issue_refund` da lista impede o modelo de pedir o reembolso; não impede o endpoint de aceitar a chamada de quem souber chamá-lo.
+- **A precedência é "mais recente vence".** Se qualquer parte do sistema puder emitir um `system_input` a partir de texto vindo do usuário ou de uma página web, você reconstruiu a injeção de prompt com etapas extras. Quem pode escrever `system_input` precisa da mesma proteção de quem pode escrever a instrução de sistema.
+
+## Como medir no seu agente
+
+O indicador é `usage.total_cached_tokens` dividido por `usage.total_input_tokens`, registrado a cada turno. Queda brusca é o primeiro sintoma de alguém ter editado o prompt sem perceber.
+
+A ordem de investigação da documentação serve como checklist — e eu adotaria cada item como asserção no CI:
+
+1. **Abaixo do piso:** o input passa de 4.096 tokens? Abaixo disso o cache nem ativa.
+2. **`thinking_level` ou modo de saída:** mudar o nível derruba 100% do prefixo.
+3. **Ferramentas ou instrução alteradas:** procure data, UUID ou ordem de chave instável.
+4. **Parâmetro faltando no follow-up:** `tools`, `system_instruction` e `generation_config` idênticos?
+5. **Turno curto ou tráfego frio:** menos de 2.050 tokens novos e você paga a janela.
+
+Se você serve por réplicas, a razão também depende do roteamento: [round-robin entre réplicas joga fora o cache de prefixo](/blog/balanceamento-de-carga-para-llm-entre-replicas-por-que-round-robin-quebra).
+
+Retenção, sem promessa: TTL **best effort** de até **24 horas em memória**, e no Gemini 4 prefixos evictados da RAM podem ficar até **12 horas** em armazenamento criptografado, com o mesmo desconto. Projeto com retenção zero (ZDR) fica só em RAM; `store=false` desliga o armazenamento da conversa e **mantém** o cache implícito.
+
+## Minha Opinião
+
+Eu gostei menos pelo que o anúncio vende e mais pelo que ele conserta. Durante dois anos, "adaptar as regras no meio da sessão" foi resolvido por hack: concatenar no prompt do usuário e torcer. Todo mundo que escreveu isso sabia que era frágil. Um canal com autoridade real e registro em ordem resolve a parte de engenharia.
+
+O que falta padronizar é **quem pode mudar a regra**. "A mais recente vence" é ótimo padrão de conflito e péssimo modelo de permissão: cada regra nova vira um caminho para relaxar a anterior. Se a sua política vive em `system_input`, ela precisa de dono, versão e log, como migração de banco. Regra que só existe dentro do contexto é regra que ninguém audita. E o [cache engineering](/blog/cache-engineering-o-que-apagar-do-kv-cache-do-agente-e-o-que-nunca-cortar) mostra o mesmo princípio no servidor: editar o histórico cobra reencodificação.
+
+## Takeaways
+
+- **Trocar regra no meio da sessão agora tem canal próprio**: `system_input` carrega a autoridade da instrução de topo e preserva os turnos anteriores no cache, desde que o prefixo de cima continue idêntico.
+- **O que quebra o cache não é o tamanho da conversa, é a ordem**: `thinking_level` primeiro, ferramentas antes da instrução de sistema, histórico por último. Mexer em ferramenta de topo derruba tudo.
+- **Orquestração não é autorização**: `system_input` orienta o modelo, e a chamada de função continua precisando de checagem no backend.
+
+## O que é estável e o que deve mudar
+
+- **Estável:** a mecânica de prefixo (primeiro token divergente quebra o resto), a ideia de que autoridade é propriedade do canal, o passo auditável no histórico, a regra de autorizar no backend e a conta da janela de 2.050 tokens.
+- **Atualizável:** status de preview e `v1beta`, nomes de campo (`system_input`, `added_tools`, `removed_tools`, `previous_interaction_id`), piso de 4.096 tokens, desconto de 95%, TTL de 24 e 12 horas, suporte a MCP nesses campos e chegada ao Gemini Enterprise Agent Platform.
+
+## Perguntas frequentes
+
+### Preciso reenviar a instrução de sistema a cada turno?
+Sim. `previous_interaction_id` preserva só os turnos; `system_instruction`, `tools` e `generation_config` são escopo de cada interação. Reenviar valores idênticos é o que mantém o prefixo válido.
+
+### O system_input soma à instrução de topo ou substitui?
+Soma. Cada `system_input` fica ativo pelo resto da sessão ao lado da instrução de topo, e regras sobre assuntos diferentes continuam valendo juntas. Quando a nova contradiz a anterior, o modelo favorece a mais recente.
+
+### Isso funciona para ferramentas de servidor MCP?
+Ainda não. `added_tools` e `removed_tools` aceitam apenas ferramentas de função.
+
+### Custa mais caro trocar regra no meio da conversa?
+Não há taxa separada. Os tokens do passo `system_input` são cobrados pela tarifa normal de entrada, e os turnos anteriores seguem elegíveis ao preço cacheado. O risco real é quebrar o prefixo de cima — o que o passo, por construção, não faz.
+
+## Fontes
+
+- [Fonte: Google — Introducing mid-conversation instructions in the Gemini API (3 de dezembro de 2026)](https://blog.google/innovation-and-ai/technology/developers-tools/gemini-api-mid-conversation-updates/)
+- [Fonte: Google — Gemini API, context caching (piso de 4.096 tokens, desconto de 95%, janela de 2.050 tokens, ordem de serialização)](https://ai.google.dev/gemini-api/docs/caching)
+- [Fonte: Google — Gemini API, Interactions API (previous_interaction_id e escopo dos parâmetros)](https://ai.google.dev/gemini-api/docs/interactions)
+- [Imagem: Google — captura do anúncio com a opção de instrução e ferramentas no meio da conversa sem resetar o cache](https://storage.googleapis.com/gweb-uniblog-publish-prod/images/inline_option_2_infra_2352x1458.width-1200.format-webp.webp)
