@@ -1,0 +1,109 @@
+---
+title: "Agente de voz em português: o que medir e o que o EVA-Multilingual já entrega"
+date: "2026-12-05"
+description: "Em 2/12 o EVA-Bench rodou 213 cenários em 9 línguas: acurácia 17 pontos abaixo do inglês. O que medir no agente de voz e como incluir o português."
+excerpt: "O EVA-Multilingual mediu 213 cenários em 9 línguas e achou 17 pontos de acurácia a menos que o inglês. O protocolo, os números e o script que inclui português."
+author: "Hernando Candido"
+tags: [Agentes de Voz, Avaliação de IA, EVA-Bench, Speech-to-Speech, Benchmark, Português, Engenharia de IA]
+readingTime: 8
+sponsored: false
+premium: false
+---
+
+**Resposta curta:** em **2 de dezembro de 2026** o time ServiceNow-AI publicou o **EVA-Multilingual**, que rodou os **213 cenários** do EVA-Bench em nove línguas. Nos seis sistemas avaliados, a acurácia (EVA-A) ficou **17 pontos abaixo** do inglês e a experiência (EVA-X) **11 pontos abaixo**, em média. **153 dos 384** pares sistema-língua-métrica ficaram significativamente piores. Português não está entre as nove — mas o repositório traz o script para incluir, e usa português como o exemplo de língua que exige normalização de grafia regional.
+
+![Visão geral do EVA-Bench: simulador de usuário em cascata, agente de voz, executor de ferramentas com banco por cenário e motor de métricas](https://cdn-uploads.huggingface.co/production/uploads/66d0b470cc4d59dba5c70879/izOS-O3tRNGpvRW3ZnXpe.png)
+
+## Duas notas, não uma
+
+A maioria dos benchmarks de voz mede uma coisa só: se o agente fez a tarefa, ou como ele soou. O EVA separa em duas notas e exige as duas.
+
+- **EVA-A (acurácia):** task completion (determinística), faithfulness (juiz LLM) e speech fidelity (juiz de áudio por LLM, em **BETA**).
+- **EVA-X (experiência):** turn taking (determinística), conciseness e conversation progression (juízes LLM).
+
+O `pass@1` de cada nota só conta quando **as três** métricas passam. É daí que vem o efeito mais mal entendido do relatório: os deltas por métrica ficaram entre **−0,7** (turn taking) e **−9,0** (conversation progression), mas a nota composta caiu **−16,5** em EVA-A e **−10,6** em EVA-X.
+
+O dataset tem **213 cenários** em três domínios: companhia aérea (50 cenários, 15 ferramentas, 3,14 chamadas por cenário), RH hospitalar (83, 47 ferramentas, 8,7) e ITSM (80, 59 ferramentas, 8,3). São **39 fluxos** e **121 ferramentas**. Cada cenário carrega o próprio banco, e o gabarito é o **estado final do banco**, não uma frase de resposta. A conversa é bot contra bot, e um validador regenera a rodada quando o simulador de usuário se perde.
+
+## O que só aparece quando a língua muda
+
+Três classes de falha são invisíveis numa avaliação só em inglês, e o release demonstra cada uma com transcrição:
+
+- **Homófonos entre letra e dígito.** Em japonês, a letra Q e o número 9 podem ser lidos como kyū. No caso citado, o chamador marcou cada caractere ambíguo e o agente gravou o dígito onde foi dito letra — o registro foi atualizado errado.
+- **Concordância de gênero e formalidade.** No francês, agente com persona feminina produziu forma masculina. O texto também cita tu/vous e o keigo japonês: a tarefa termina correta e ainda soa errada para um nativo.
+- **Identificador soletrado entre alfabetos.** O chamador soletrou Datadog com nomes de letras em hindi e o agente acrescentou um I na conversão para o campo em latim, derrubando a consulta. Code-switching não é penalizado no hindi, porque ali é o normal.
+
+Para medir isso sem perder comparabilidade, os cenários mantêm tarefa e políticas originais e localizam só o que o chamador fala: nomes em escrita nativa e romanizada, telefones, pedidos de abertura, saudações. A orientação dos juízes foi escrita com linguistas nativos.
+
+## O que o release mediu
+
+Seis sistemas, 213 cenários, nove línguas (inglês, francês e espanhol europeus, italiano, alemão, holandês, japonês, coreano, hindi): Grok Voice 3.0, Gemini 3.8 Live, Gemini 3.8 Live Extended Thinking (Low), GPT Realtime 2.1, Cartesia Managed Agents (Ink-2 + GPT-5.5 + Sonic 3.6) e ElevenAgents (Scribe v2 Realtime + GPT-6.2-sol + Eleven Flash v2.5).
+
+- **Todo sistema caiu fora do inglês, e o ranking não se mantém.** Em japonês, Cartesia e ElevenAgents, os dois melhores em acurácia no inglês com **0,86** e **0,79**, desabam para **0,32** e **0,26**, atrás do Gemini 3.8 Live Extended Thinking (Low) com **0,50**.
+- **A dificuldade é desigual por língua.** A acurácia fica **35 pontos** abaixo do inglês em japonês, **26** em coreano e só **6** em alemão, o mais próximo.
+- **E desigual por sistema.** Na experiência em coreano, ElevenAgents fica **4,2 pontos** abaixo do inglês enquanto Cartesia cai **61,2** e sai de **0,96** para **0,35**.
+- **Nenhum sistema é bom em todas.** Cartesia acerta **86%** em inglês e **7%** dos cenários nas nove línguas; ninguém passa de **12%** nesse recorte. Em experiência, só ElevenAgents se mantém (**71%**), e o segundo chega a **23%**.
+
+Esse último número é o que interessa a quem tem produto multilíngue: média por língua esconde o chamador que caiu no idioma errado.
+
+## A parte que dá para copiar: o protocolo
+
+O que sobrevive ao próximo release não são os seis nomes, é como a comparação foi feita.
+
+- **Delta pareado, não média solta.** Cada nota localizada é comparada com a nota em inglês **nos mesmos cenários**, no mesmo domínio, com domínios de peso igual, numa escala de 0 a 100.
+- **Intervalo por reamostragem:** 95% bootstrap com **10.000 reamostragens** de cenários dentro de cada domínio.
+- **Significância com correção:** permutação pareada e **Holm–Bonferroni** sobre uma família de **384 testes** (6 sistemas × 8 línguas × 8 métricas).
+- **Pico separado de confiabilidade:** `pass@k` é o teto; `pass^k` só aprova o cenário se passar em todas as repetições. No recorte em inglês do paper, com 12 sistemas, a mediana da diferença foi **0,44** em EVA-A.
+
+A correção não é preciosismo. Com 384 testes e alfa de 0,05, a conta que eu faço é 384 × 0,05 = **19,2** resultados significativos esperados por azar. Sem correção, uma tabela desse tamanho sempre rende manchete falsa.
+
+## Rodar em português: o que já está pronto
+
+O repositório é MIT e o paper saiu em **EMNLP 2026 (Findings)**. Para incluir uma língua, o README manda rodar `scripts/add_culture_data.py`, que gera nomes culturalmente adequados e falas traduzidas para cada registro, traduz a saudação de abertura, cria a configuração do normalizador de WER e adiciona os stubs no `.env.example`. É idempotente e aceita `--dry-run`.
+
+Para português, o próprio README cita a divergência ortográfica entre pt-BR e pt-PT e pede a flag extra:
+
+`PYTHONPATH=src python scripts/add_culture_data.py --language pt --language-name Portuguese --auto-generate-names --include-spelling-variation`
+
+Depois é `EVA_LANGUAGE=pt EVA_DOMAIN=airline python main.py`. Três detalhes decidem se você perde o dia:
+
+- **Língua não-inglesa exige o caller da ElevenLabs** (`EVA_USER_SIMULATOR__PROVIDER=elevenlabs`, um agent ID por persona). Segundo o README, é o único caller que suporta perturbação de sotaque e línguas que não o inglês.
+- **O caller padrão não é de graça:** a cascata usa `ELEVENLABS_API_KEY` para STT em streaming, `CARTESIA_API_KEY` para TTS e um LLM de chamador na `EVA_MODEL_LIST`. Ser MIT não torna a rodada gratuita.
+- **Existe preflight.** Antes de começar, o framework faz uma requisição real e barata em cada modelo configurado e aborta se a credencial estiver ruim, com timeout de **20 segundos**. `--no-preflight` só troca um erro claro por uma rodada perdida.
+
+Requisitos: Python **3.11–3.13**, `uv sync --all-extras` e o comando `eva` ou `python main.py`. Não há exigência de GPU.
+
+## O que este release não mede
+
+- As nove línguas deixam de fora línguas tonais (mandarim) e escritas da direita para a esquerda (árabe).
+- Cenários **localizados, não nativos**: mesma tarefa e políticas do original em inglês, o que preserva a comparação e não captura fluxo regional.
+- Chamador **simulado**, com voz sintética: sotaque real, dialeto e disfluência ficam fora.
+- Inglês rodou com **três tentativas** por cenário e as línguas localizadas com **uma**, por restrição de recurso — o que enfraquece justamente a leitura de `pass^k` no multilíngue. O release também avisa que juízes LLM podem ser menos precisos fora do inglês.
+- Eram seis sistemas: o resultado descreve esses seis, não agentes de voz em geral.
+
+## O que é estável e o que deve mudar
+
+- **Estável:** a separação entre nota de acurácia e de experiência; quais métricas são determinísticas e quais são julgadas; o gabarito como estado final de um banco por cenário; o delta pareado contra o inglês com correção para 384 testes; a necessidade de normalizar grafia pt-BR/pt-PT no WER.
+- **Atualizável:** a tabela dos seis sistemas de dezembro de 2026 e todos os números de leaderboard; o status BETA do juiz de áudio; a exigência de caller ElevenLabs para língua não-inglesa; a lista de nove línguas; o intervalo de Python suportado.
+
+## Perguntas frequentes
+
+### Português está no EVA-Multilingual?
+Não. O release de 2 de dezembro de 2026 cobre inglês, francês e espanhol europeus, italiano, alemão, holandês, japonês, coreano e hindi. Para pt-BR é preciso rodar o script com `--include-spelling-variation`, revisar dados e orientação dos juízes com falantes nativos e validar a integridade dos bancos antes de escalar.
+
+### A nota do meu agente em inglês serve para estimar o português?
+Não. No release, todos os seis sistemas ficaram abaixo do inglês nas outras oito línguas e o ranking se inverteu: dois líderes de acurácia em inglês caíram para 0,32 e 0,26 em japonês. A nota em inglês não é teto nem piso confiável.
+
+### O que é pass^k e por que ele importa mais que o pass@1?
+`pass@k` mede o teto: o cenário passa se passar em qualquer repetição. `pass^k` exige que passe em todas. No paper, a mediana da diferença entre os dois foi 0,44 em EVA-A, ou seja, capacidade de pico e capacidade confiável são coisas diferentes. Na versão multilíngue, o cenário só é aprovado se passar nas nove línguas.
+
+### Preciso de GPU para rodar o EVA-Bench?
+Não. O framework roda áudio bot contra bot sobre WebSocket, com ferramentas determinísticas em Python e juízes por LLM. O que ele exige são chaves de API para STT, TTS e LLM, Python 3.11–3.13 e o `.env` configurado.
+
+## Fontes
+
+- [Fonte: Hugging Face Blog — ServiceNow-AI, EVA-Bench Goes Multilingual (2 de dezembro de 2026)](https://huggingface.co/blog/ServiceNow-AI/eva-bench-goes-multilingual)
+- [Fonte: arXiv 2605.13841 — EVA-Bench: A New End-to-end Framework for Evaluating Voice Agents (v3, 9 de setembro de 2026; EMNLP 2026 Findings)](https://arxiv.org/abs/2605.13841)
+- [Fonte: Hugging Face Datasets — ServiceNow-AI/EVA-Bench (composição por domínio, construção do gabarito, licença MIT)](https://huggingface.co/datasets/ServiceNow-AI/EVA-Bench)
+- [Fonte: GitHub — ServiceNow/eva (licença, instalação, preflight, scripts/add_culture_data.py e o exemplo de português)](https://github.com/ServiceNow/eva)
+- [Imagem: Hugging Face — visão geral da arquitetura bot a bot publicada no card do dataset](https://cdn-uploads.huggingface.co/production/uploads/66d0b470cc4d59dba5c70879/izOS-O3tRNGpvRW3ZnXpe.png)
