@@ -1,0 +1,135 @@
+---
+title: "Duas falhas que se cancelam: quando o teste passa e o dado está errado"
+date: "2026-12-06"
+description: "Nove modelos de fronteira, 5 bugs, 3 tentativas cada: na tarefa em que dois erros se anulavam, 0 de 27 passou. O que revisar na sua validação de dados."
+excerpt: "Zero acertos em 27 tentativas, com a contagem fechando certinho. Dois testes independentes apontam a mesma falha: o agente confia no primeiro número que confere."
+author: "Hernando Candido"
+tags: [Avaliação de Agentes, Engenharia de Dados, Testes, Agentes de Código, Benchmark, VentureBeat, Plotly, Engenharia de IA]
+readingTime: 9
+sponsored: false
+premium: false
+---
+
+**Resposta curta:** em **3 de dezembro de 2026** a VentureBeat publicou um teste interno com **nove modelos de fronteira** em cinco tarefas reais de correção de bug. Na tarefa em que **dois erros se cancelavam**, **nenhuma das 27 tentativas passou**. Nem Gemini 4 Neon, que liderou o teste com **10 acertos em 15**. Nem Claude Opus 5.5. Nem o Ergo. Dois dias antes, a Plotly publicou um teste separado e achou a mesma assinatura: o Ergo acertou **40 de 43** questões e errou **as três da mesma família**. O que os dois testes mostram não é qual modelo é melhor. É que **o número que fecha não prova que o dado está certo**.
+
+## O teste: nove modelos, cinco bugs, três tentativas
+
+A VentureBeat fez o que quase nenhum benchmark público faz: rodou a avaliação sobre um código que não existe na internet.
+
+O alvo era um servidor Python de **8.443 linhas**, não publicado, que ingere exportações brutas de pesquisa, descarta respondentes fora do critério, calcula percentuais e confere a contagem de respondentes contra relatórios já publicados. Como o repositório é privado, nenhum modelo pode acertar de memória.
+
+O desenho foi igual para todos. Mesmo harness aberto (**OpenCode 1.19.5**), sandbox isolado, OpenRouter travado em um único provedor sem fallback, esforço de raciocínio no alto e temperatura 0 onde o provedor aceita. Cada tentativa tinha **45 minutos**, teto de **250 mil tokens de saída** e limite de **70 chamadas de ferramenta**.
+
+Cinco tarefas, três tentativas cada, nove modelos: **135 execuções** e uma conta total de **US$ 160,47**.
+
+O ranking saiu assim: Gemini 4 Neon com **10 de 15**, Claude Opus 5.5 com 8, Claude Sonnet 5.5 com 7. Amazon Ergo 1.0 e Qwen 3.8 Max Prime empatados com 6. GPT-6.2 Sol, GPT-6.1 Terra e Gemini 4 Argon com 5. DeepSeek V4.1 Flash com 4.
+
+Até aqui, é mais um placar. O problema apareceu na tarefa cinco.
+
+## A tarefa em que os nove zeraram
+
+A tarefa R5 tinha **dois bugs que se escondiam um atrás do outro**, na camada de ingestão.
+
+O primeiro descartava respondentes válidos com o campo de status vazio. O segundo deixou de filtrar empresas com menos de 100 funcionários. Um erro **tirava** linhas; o outro **acrescentava** linhas.
+
+O resultado: a contagem final de respondentes continuava batendo com o relatório publicado. O número que todo mundo usa como prova de sanidade estava correto — e o dataset tinha as pessoas erradas, com os percentuais a jusante todos tortos.
+
+Pior: corrigir só um dos dois bugs fazia a contagem parecer **mais** quebrada do que antes.
+
+Nas **27 tentativas** dos nove modelos, **nenhuma passou**. Todos trataram a contagem que batia como prova de que a população estava intacta. Segundo a VentureBeat, o mesmo padrão já tinha aparecido num piloto em novembro, mesmo com um relatório de bug mais explícito.
+
+## A segunda medição, dois dias antes
+
+Em **1º de dezembro**, a Plotly publicou outro teste com o mesmo modelo no centro: o **DataAnalyticsBench**, com 43 questões de análise de dados agêntica.
+
+O Ergo passou **40 de 43** (93%), por **US$ 4,21** o exame completo, com mediana de **31 segundos por pergunta**. Acertou **todas** as 20 questões diretas, as 5 ambíguas, as 5 impossíveis, as 3 de qualidade de dado e as 5 de armadilha estatística.
+
+Errou três. E as três eram da mesma categoria: os **hidden needles**, perguntas em que o dado contém um achado que a pergunta aponta sem nomear. Na tabela, **2 de 5**.
+
+O detalhe que importa não é o placar, é o comportamento. Nessas questões o Ergo fez uma mediana de **cerca de 30 chamadas de ferramenta**, contra **6** no resto do exame. Ele procurou muito. E ainda assim parou em outra explicação: numa resposta, listou anomalias amplas sem citar a específica; noutra, apontou os itens errados; e na terceira, **testou justamente a dimensão onde o padrão estava e descartou**.
+
+Esse último caso é o retrato do problema. O agente chegou na hipótese certa e jogou fora.
+
+## Por que a contagem que fecha engana
+
+Um total é uma **lei de conservação** — e é exatamente por isso que dois erros compensados passam.
+
+Quando uma falha subtrai e outra acrescenta na mesma dimensão, todo agregado que soma as duas continua idêntico. O dano só aparece em recortes que separam as duas populações.
+
+A segunda camada é pior. O critério de aceitação do agente é o mesmo da pessoa que escreveu o teste: **o número que ele consegue ver**. Se a sua única checagem é "a contagem bate", o agente vai otimizar para a contagem bater.
+
+E esforço não resolve. Trinta chamadas de ferramenta contra seis mostram um modelo disposto a procurar. O que faltou não foi busca, foi um critério que falhasse.
+
+A VentureBeat classificou as falhas em duas famílias, e as duas ensinam. Cinco modelos **estouraram o teto** de 70 chamadas e foram encerrados pelo proxy: Neon em 5 de 5 falhas, Argon em 9 de 10, Qwen em 8 de 9, Ergo em 8 de 9, DeepSeek em 8 de 11. Os outros quatro **desistiram sozinhos**: concluíram que tinham resolvido e entregaram o patch quebrado. O Sonnet 5.5 fechou tentativas numa mediana de **13 turnos**, contra 42 do Opus e 53 do DeepSeek.
+
+Um placar único esconde isso. "Passou 6 de 15" não diz se o modelo desiste cedo ou se arrasta até o limite — e as duas coisas pedem correções opostas.
+
+## O que fazer no seu pipeline
+
+Nada disso é específico de modelo. É desenho de verificação.
+
+- **Fatie a contagem antes de confiar nela.** Total por status, por faixa de tamanho, por coorte, por dia. Duas falhas que se anulam no total raramente se anulam em todos os cortes.
+- **Plante um erro conhecido.** Injete uma linha sabidamente inválida e exija que a checagem falhe. Check que nunca falhou não é check, é enfeite — é a mesma lógica do [teste que falha de propósito no CI](/blog/testes-gerados-por-ia-que-falham-de-proposito-o-guia-do-catching-test-no-ci).
+- **Recalcule por outro caminho.** Segunda query, segundo join, outra fonte. Se os dois números divergem, você achou o problema que o agregado escondia.
+- **Teste metamórfico.** Mexa uma linha e veja se a saída muda na direção esperada. Se não muda, tem compensação em algum lugar.
+- **Não deixe o agente decretar o fim.** O sinal de "terminei" tem que ser um teste que passa, nunca a avaliação do próprio modelo do que ele fez — é o mesmo motivo pelo qual [o revisor não pode ser quem escreveu](/blog/revisao-de-codigo-na-era-dos-agentes-o-revisor-nao-pode-ser-quem-escreveu).
+
+O último item é o mais barato de implementar e o que mais muda o resultado. Um entregável que precisa passar num comando do seu repositório não tem como declarar vitória sozinho.
+
+## A conta que ninguém olha: 15% dos tokens, 55% da fatura
+
+Tem um segundo achado no teste da VentureBeat que vale mais que o ranking.
+
+O Gemini 4 Neon consumiu até **59,5 milhões de tokens de entrada** nas 15 tentativas, porque agente de código realimenta o contexto do repositório dezenas de vezes.
+
+Desses, **9,0 milhões** foram tokens sem cache — **15% do volume**. E responderam por **US$ 27,12**, ou **55%** da fatura de **US$ 49,06**.
+
+Trocando em miúdos: o preço de tabela diz pouco. A taxa de acerto de cache decide a conta — o mesmo raciocínio que já vale para decidir [o que apagar do cache do agente e o que nunca cortar](/blog/cache-engineering-o-que-apagar-do-kv-cache-do-agente-e-o-que-nunca-cortar). Se o Neon tivesse acertado 95% de cache como o Ergo e o Qwen, o teste inteiro teria caído para cerca de **US$ 31,80**, ou **US$ 3,18 por acerto** — abaixo dos US$ 3,44 do Opus, com nota melhor.
+
+O contrário também acontece. O Qwen 3.8 Max Prime acertou **96%** de cache e ainda assim gastou **US$ 45,54**, porque cobra **US$ 0,50 por milhão** de token cacheado, dez a oitenta vezes o preço dos rivais. Custo por acerto: **US$ 7,59** contra **US$ 1,17** do Ergo.
+
+A Plotly mediu o mesmo efeito por outro ângulo: **85%** dos tokens de prompt do Ergo eram leitura de cache, cobrados a US$ 0,03 por milhão em vez de US$ 1,00.
+
+Uma ressalva que a própria VentureBeat faz: não está claro se o cache perdido do Neon vem da camada de cache do provedor ou de como o modelo interage com um harness de terceiro. É pergunta aberta, não veredito.
+
+![Acurácia por custo dos 30 modelos de pesos abertos testados pela Plotly, com o Ergo circulado no topo da fronteira dos modelos de fora da China](https://plotly.com/cms/img/8WhmsResjigBPILw_ergo-open-weight-models.png?auto=compress&fm=webp)
+
+## O que é estável e o que vai envelhecer
+
+Boa parte do que está aqui vai envelhecer rápido, e vale separar.
+
+**Estável:** o mecanismo das falhas que se cancelam, o desenho da checagem (fatiar, controle negativo, segundo caminho, teste metamórfico) e as duas famílias de falha dos agentes. Isso continua valendo daqui a dois anos.
+
+**Atualizável:** nomes de modelo, acertos, preços e taxas de cache. A própria VentureBeat chama os números de direcionais — as faixas plausíveis se sobrepõem entre pares de modelos, e há uma nova rodada com teto de chamadas maior em andamento. Já a Plotly avisa que uma execução por modelo é uma amostra só, que rodadas repetidas moveram notas em até três pontos e que diferença de um ou dois acertos é empate técnico.
+
+Os dois avisos são parte do resultado. Um teste que declara os próprios limites vale mais que um ranking com duas casas decimais.
+
+## Minha opinião
+
+O resultado mais útil do ano em avaliação de agente não é o 10 de 15 do Gemini. É o **0 de 27**.
+
+Não porque os modelos sejam ruins. Porque mostra que a gente continua medindo a coisa errada: pede ao modelo que ache o bug, mas dá a ele o mesmo sinal de sucesso que a gente usa — o número que fecha. O agente é um espelho do nosso critério de aceitação. Critério fraco, agente confiante.
+
+Na prática, isso muda a ordem de prioridade. Antes de trocar de modelo, vale consertar o teste. Um pipeline com uma checagem agregada tem exatamente um teste, e é o teste que passa com o dado errado.
+
+E o detalhe mais incômodo: o agente chegou na dimensão certa e descartou. Isso não é falta de capacidade — é confiança excessiva no próprio diagnóstico.
+
+## Takeaways
+
+- **Um número que fecha é um teste, e um teste só prova o que ele mede.** Se o seu agregado é a única checagem, dois erros compensados passam e o dado errado segue para o relatório.
+- **Esforço não substitui critério.** Trinta chamadas de ferramenta contra seis não impediram o erro; um teste que falha teria.
+- **A fatura de um agente de código é decidida pelo cache.** 15% dos tokens foram 55% da conta — e taxa de acerto de cache pesa mais que preço de lista.
+
+### O que é um bug que se esconde?
+É o bug que outra falha compensa: um descarta registros que deveria manter, outro mantém registros que deveria descartar, e o total segue batendo com o esperado. O dano só aparece ao quebrar a contagem em segmentos.
+
+### Como validar um pipeline contra duas falhas que se cancelam?
+Fatiando a contagem por segmento, recalculando por um segundo caminho independente e plantando um erro conhecido para exigir que a checagem falhe. Agregado que fecha não distingue dado certo de dois erros compensados.
+
+### 0 de 27 quer dizer que modelo nenhum serve para depurar?
+Não. Quer dizer que a tarefa exigia um critério de aceitação que nenhum deles tinha, e que todos trataram a contagem que batia como prova de sanidade do dataset.
+
+## Fontes
+
+- [VentureBeat — We tested 9 frontier AI models on real-world debugging](https://venturebeat.com/technology/we-tested-9-frontier-ai-models-on-real-world-debugging-gemini-4-neon-leads-amazon-ergo-undercuts-qwen-by-6-5x-and-every-model-missed-the-same-trap)
+- [Plotly — Amazon Ergo Benchmark Results for Data Analysis](https://plotly.com/blog/ergo-plotly-data-analytics-bench/)
