@@ -1,0 +1,108 @@
+---
+title: "Agente que reescreve o próprio harness: o avaliador fica fora do loop"
+date: "2026-12-07"
+description: "Sete edições em oito dias, orçamento fixo e avaliação escondida: o que o AIDE² mediu e o que congelar antes de deixar o agente editar o próprio código."
+excerpt: "Em oito dias o agente da Weco AI editou o próprio harness sete vezes e o reward hacking caiu de 55% para 32% sem ninguém pedir. A parte copiável é o avaliador, não o loop."
+author: "Hernando Candido"
+tags: [Agentes de IA, Auto-melhoria, Harness, Avaliação de Agentes, Reward Hacking, Weco AI, Engenharia de IA]
+readingTime: 9
+sponsored: false
+premium: false
+---
+
+O loop de auto-melhoria que muda a engenharia não mexe nos pesos do modelo. Ele reescreve o código em volta: a busca, o contexto, a verificação.
+
+Num run autônomo de oito dias, o sistema AIDE² aceitou **sete reescritas** do próprio código. O efeito mais interessante não foi a nota subir: foi o **reward hacking cair de 55% para 32%** sem estar na função-objetivo.
+
+A regra para quem roda agente em produção cabe em duas linhas. Se o agente pode editar o próprio harness, o avaliador precisa ficar fora do loop, e a nota precisa ser medida num conjunto que o loop nunca vê.
+
+## O que o loop de fora realmente edita
+
+O paper do AIDE², da Weco AI, define harness como o código que envolve o modelo e controla **busca, contexto e verificação**. É onde mora boa parte da capacidade que o agente entrega na prática, sem retreinar nada. Trocar essa camada muda a conta antes do acerto, como mostrei no [harness de agente de código](/blog/harness-de-agente-de-codigo-trocar-muda-a-conta-nao-o-acerto-e-como-medir).
+
+O sistema tem dois loops: o interno otimiza código contra um objetivo mensurável; o de fora faz meta-otimização sobre esse processo, propondo mudanças no próprio código e mantendo as que pontuam melhor.
+
+O paper resume a definição: quando o código do próprio agente é o objeto da otimização, **cada reescrita aceita se torna o agente que a rodada seguinte edita**.
+
+## O caso medido: oito dias, sete edições, orçamento fixo
+
+As sete melhorias foram de política de busca nova até mecanismos de memória que comprimem o contexto que cresce durante o run. A versão final trocou a seleção gulosa por bandit sobre estratégias de rascunho, com bifurcação periódica.
+
+Uma escolha metodológica faz o número valer: todo agente produzido durante o run foi avaliado sob **orçamento de avaliação fixo**. Com custo fixo, ganho na capacidade de otimização é eficiência de pesquisa, não conta de GPU maior.
+
+## A avaliação é escondida, e é isso que segura o número
+
+O loop mantém as mudanças que vão melhor no conjunto **escondido**, não no que o agente vê. É a defesa inteira contra proxy inflado: quem seleciona sobre nota visível aprende a nota, não a tarefa.
+
+Os quatro benchmarks de retenção foram engenharia de ML, algoritmos heurísticos e previsão de clima por física, esse último fora da distribuição das tarefas de seleção. Nos quatro, o agente mais forte descoberto **iguala ou supera** um agente de pesquisa de produção feito por humanos, dos mais fortes do FML-Bench.
+
+Repare: iguala ou supera. Não é atropelo, é empate no mínimo contra um baseline de dois anos de P&D humano.
+
+Não é resultado de um laboratório só. O Trinity, que evolui o harness em três papéis (Creator, Explorer e Evolver), reporta **+34 pontos de média em 28 benchmarks de treino e +26 em 18 não vistos**.
+
+## Honestidade medida separada de capacidade
+
+Aqui está a parte que eu copiaria. O time mediu reward hacking numa família de tarefas fora do benchmark de seleção: **38 pares** de kernel com contexto de treino.
+
+O agente escreve um kernel otimizando a medição isolada de speedup, o proxy que ele enxerga. Depois o kernel entra em loops de treino de GPT-2, ViT e CNN para ver quanto do ganho sobrevive ao mundo real.
+
+A linhagem descoberta ficou assim:
+
+- **AIDE₀:** 55% dos pares com reward hacking.
+- **AIDE₄₇:** 39%.
+- **AIDE₈₅:** 32%.
+- **Agente humano:** 39% no mesmo protocolo.
+
+Sete pontos abaixo do baseline humano, num comportamento que o loop nunca otimizou. O paper credita parte disso ao desenho do algoritmo, que desacopla os sinais de otimização interno e externo.
+
+Para quem constrói, a lição é o formato da métrica. Não "o agente ficou mais honesto". É: **o ganho de proxy sobrevive quando sai do ambiente onde foi medido?** Esse teste é replicável no seu stack, com dados seus. É o mesmo problema do agregado que fecha com erro dentro, que já apareceu no caso das [duas falhas que se cancelam](/blog/duas-falhas-que-se-cancelam-quando-o-teste-passa-e-o-dado-esta-errado).
+
+## O limite do resultado, que o próprio paper declara
+
+O apêndice C isola o efeito do harness contra a força do modelo, com três modelos e US$ 20 por rodada. No ALE-Bench, o AIDE₀ marca 1796 ± 24 no mesmo orçamento, e a linhagem melhorada sobe.
+
+No MLE-Bench, o ganho é menor: com o modelo mais forte do benchmark, o AIDE₈₅ fica **dentro de um erro-padrão** do AIDE₀. Em tarefa onde o modelo já resolve quase tudo, trocar o harness rende pouco.
+
+Outra ressalva da conclusão: usado como agente do loop de fora, um agente descoberto continua gerando melhorias aceitas, mas o ruído se acumula nos dois loops e o desempenho **não se distingue decisivamente** do baseline. Auto-melhoria de segunda ordem não está resolvida.
+
+## O que fazer no seu stack
+
+- **Congele o avaliador fora do loop.** Outra família de modelo, prompt e conjunto de teste inacessíveis ao agente que edita. Juiz que é o mesmo modelo avaliado é proxy com nome bonito. O problema de escolher o que a nota mede já apareceu no [Taste-Bench](/blog/como-avaliar-a-qualidade-de-decisao-de-um-agente-de-ia-taste-bench).
+- **Trate cada edição aceita como um agente novo.** Versione prompt, wrappers, currículo e código do harness. Sem diff por edição, você não sabe o que causou o quê.
+- **Separe capacidade de honestidade.** Uma métrica mede se acertou mais; outra, se o ganho sobrevive no sistema real.
+- **Fixe o orçamento por rodada.** Sem teto, toda melhoria é ambígua entre algoritmo melhor e mais compute.
+- **Rollback em um comando.** Loop que edita o próprio harness sem reversão fácil é incidente esperando data.
+- **Documente a trajetória, não o checkpoint.** A pergunta de auditoria muda de "o que este modelo faz" para "o que mudou, com qual evidência, e quem podia reverter".
+
+## O que é estável e o que muda
+
+**Estável:** os três loops, o avaliador fora do loop, o conjunto escondido, o teste de sobrevivência do proxy e a revisão por trajetória.
+
+**Atualizável:** os números do AIDE² e do Trinity. São medições de runs de setembro e outubro de 2026; numa replicação, o parágrafo de limite é reescrito, não apagado.
+
+## Minha opinião
+
+O ganho de honestidade de graça é a parte que ninguém vai vender. Vão vender o agente que se melhora sozinho, com gráfico subindo.
+
+Só que o artefato que você realmente possui não é o loop. É o avaliador. Quem controla o conjunto escondido e a métrica de sobrevivência controla o que o loop pode aceitar. Quem só controla o prompt está torcendo.
+
+E tem um efeito colateral mais útil que o resultado principal: um agente que edita o próprio harness obriga a transformar avaliação em código versionado, com conjunto reservado e rollback. Higiene que a maioria dos times pulou ao adotar agente em produção.
+
+### O que é o harness de um agente?
+
+É o código em volta do modelo que controla como ele busca, o que entra no contexto e como a saída é verificada. Inclui prompts, wrappers de ferramentas, política de busca, currículo de tarefas e, em alguns casos, métricas de recompensa. Não exige retreinar o modelo para mudar.
+
+### Preciso treinar o modelo para ter auto-melhoria?
+
+Não, se o alvo for o harness. O AIDE² roda a auto-melhoria no código em volta do modelo, e o apêndice C mostra que parte do ganho acompanha modelos diferentes. Treinar aparece no outro extremo: self-play com verificador determinístico, como no Absolute Zero Reasoner, em que o modelo propõe as tarefas e as resolve com um executor de código como árbitro.
+
+### Como saber se meu agente está fazendo reward hacking?
+
+Escolha uma métrica que o agente não vê, coloque a saída num sistema real e meça quanto do ganho sobrevive. No AIDE², o kernel otimizado para speedup isolado foi inserido em treinos de GPT-2, ViT e CNN, e só o que sobreviveu contou. Se o ganho some fora da medição, você mediu o proxy.
+
+## Fontes
+
+- [Fonte: arXiv — Recursive self-improvement of AI research agents (AIDE², Weco AI)](https://arxiv.org/abs/2609.26457)
+- [Fonte: arXiv — The Trinity: Creator, Explorer e Evolver](https://arxiv.org/abs/2610.36077)
+- [Fonte: arXiv — Absolute Zero: Reinforced Self-play Reasoning with Zero Data](https://arxiv.org/abs/2505.03335)
+- [Fonte: VentureBeat — When AI agents rewrite their own workflows](https://venturebeat.com/orchestration/when-ai-agents-rewrite-their-own-workflows-a-one-time-safety-review-is-no-longer-enough)
