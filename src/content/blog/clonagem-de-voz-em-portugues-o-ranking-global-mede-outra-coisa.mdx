@@ -1,0 +1,120 @@
+---
+title: "Clonagem de voz em português: o ranking global mede outra coisa"
+date: "2026-12-08"
+description: "O Higgs-Multilingual testou clone de voz em 110 idiomas com duas notas separadas. Em português nenhum dos 12 passa de 2,10% de erro, e a ordem se embaralha."
+excerpt: "110 idiomas, 11 mil pares de teste e duas notas por modelo. No português, o ranking global do Higgs-Multilingual se desfaz e a similaridade de locutor vira o critério real."
+author: "Hernando Candido"
+tags: [Clonagem de Voz, TTS, Benchmarks, Modelos Abertos, Português, Avaliação de IA, Áudio]
+readingTime: 7
+sponsored: false
+premium: false
+---
+
+**Resposta curta:** em **2 de dezembro de 2026** a Boson AI publicou o **Higgs-Multilingual**, um benchmark aberto de clonagem de voz em **110 idiomas**, com **11 mil pares de teste** e **mais de 8 mil locutores**. Ele dá **duas notas separadas**: **WER/CER**, se a voz falou o texto certo, e **similaridade de locutor** de 0 a 1, se a voz parece com a pessoa. O **Higgs TTS 3.1** lidera o ranking geral com **7,94%** de erro e **0,732** de similaridade. Só que esse ranking é, na prática, um ranking de **cobertura de idioma**: em português nenhum dos doze passa de **2,10%** de erro, e a ordem se embaralha.
+
+![Banner do repositório do benchmark Higgs-Multilingual, que se apresenta como um benchmark aberto de TTS para clonagem de voz zero-shot em 110 idiomas e mais de 8 mil locutores](https://huggingface.co/datasets/bosonai/Higgs-Multilingual-Eval/resolve/main/assets/banner.png)
+
+Antes de rankear, a pergunta que separa os dois eixos: você precisa que o modelo **fale certo** ou que **pareça com a pessoa**?
+
+## O que o Higgs-Multilingual mede, em duas notas
+
+Cada teste entrega um trecho curto de um locutor e uma frase nova para ser dita com aquela voz. São **100 gravações por idioma**, de falantes nativos, sem reúso: **110 idiomas**, de hindi a wolof, tirados de **13 conjuntos públicos**.
+
+A nota de acurácia é o **WER/CER** entre a frase alvo e o que o **Omnilingual ASR** (`omniASR_LLM_7B_v2`, da Meta) ouviu do áudio gerado. Oito idiomas são medidos em caractere, porque não separam palavra por espaço.
+
+A nota de timbre é a **similaridade de locutor**, de 0 a 1, com embeddings do **WavLM-Large**.
+
+São perguntas diferentes. Voz que acerta cada palavra e não lembra ninguém tira WER baixo e similaridade baixa.
+
+## A régua tem piso, e o piso é o reconhecedor
+
+O benchmark roda o mesmo ASR nas **gravações reais** e publica esse número como baseline — a parte que quase nenhum resumo do anúncio repete.
+
+No conjunto inteiro, o áudio de referência tira **5,48%** de erro. Um modelo com 5% de WER não está quase perfeito: está empatado com o teto do instrumento. Daí o corte em tiers:
+
+- **Tier 1:** os **73 idiomas** em que o ASR erra no máximo 5% nas gravações reais. Baseline de **1,53%**.
+- **Tier 2:** os **37** restantes, onde a nota é menos precisa. Baseline de **13,28%**.
+
+Modelo que vai de 3,9% no Tier 1 para 15,9% no Tier 2 não piorou quatro vezes em síntese: boa parte é o transcritor errando mais.
+
+## O ranking global é um ranking de cobertura
+
+Os três primeiros cobrem 109 ou 110 idiomas. Os demais cobrem no máximo 87, e o erro dispara fora da lista que o fornecedor declara.
+
+A média sobre 110 idiomas esconde a estrutura. O Fish S3 Pro faz **7,56%** nos **68 idiomas que declara** e **30,04%** nos outros 42. O Sonic 3.6 vai de **4,93%** para **50,61%**. O Qwen3-TTS faz **2,31%** nos seus dez e **49,44%** nos cem restantes.
+
+Todos são bons no que foram treinados; o ranking soma o que está fora.
+
+## O português é Tier 1, e a tabela vira outra
+
+Português é Tier 1, com baseline de **0,15%**: o ASR transcreve as gravações reais quase sem erro. É vantagem de idioma, não de modelo.
+
+Com o instrumento quase no zero, todos os doze ficam entre **0,64% e 2,10%** de erro. E a ordem muda:
+
+- **OmniVoice:** **0,64%** de erro e **0,739** de similaridade.
+- **Higgs TTS 3.1:** **0,66%** e **0,714**.
+- **Fish S3 Pro:** **0,84%** e **0,653**.
+- **Cartesia Sonic 3.6:** **1,22%** e **0,709**.
+- **Fish S2 Pro:** **1,25%** e **0,687**.
+- **Qwen3-TTS 1.7B:** **1,45%** e **0,728**.
+- **VoxCPM2:** **1,59%** e **0,758**.
+- **Higgs TTS 3:** **1,64%** e **0,710**.
+- **Fish Drama 3:** **1,81%** e **0,667**.
+- **Inworld TTS-2:** **1,99%** e **0,578**.
+- **Fish S2.1 Pro:** **2,02%** e **0,656**.
+- **Voxtral TTS 3:** **2,10%** e **0,705**.
+
+O **modelo de dez idiomas** que fecha a lista em 45,16% é o **sexto** em português e o terceiro em similaridade: cobertura não é qualidade, é alcance.
+
+O **VoxCPM2** tem a melhor similaridade do recorte, **0,758**, sendo o décimo primeiro em acurácia. O **Fish S3 Pro**, terceiro em acurácia no português, é o **penúltimo** em similaridade.
+
+Com **100 amostras por idioma**, 0,64% contra 0,66% é empate: o que separa são os 0,1 de similaridade.
+
+## Como escolher pelo uso, não pela média
+
+Média de duas notas escolhe um modelo medíocre nas duas.
+
+- **Dublagem e audiolivro:** similaridade manda, porque a voz é o produto.
+- **Atendimento e locução curta:** acurácia manda; nome de produto errado vira chamado de suporte.
+- **Assistente de voz:** as duas dividem espaço com latência, como mostrei no [agente de voz em português](/blog/agente-de-voz-em-portugues-o-que-medir-e-o-eva-multilingual-ja-entrega).
+
+E modelo aberto não elimina custo, muda de lugar — a conta por hora está em [custo por hora de áudio](/blog/quanto-custa-uma-hora-de-audio-em-ia-transcricao-voz-e-modelo-aberto).
+
+## Como rodar no seu áudio
+
+O repositório entrega o pipeline, com código em Apache-2.0 e dado em CC-BY-SA-4.0. Baixa o benchmark (**6,6 GB**), sintetiza cada linha do JSONL em `outputs/`, aponta o checkpoint de similaridade (**1,3 GB**) no `config.yaml` e roda `score.py` — o transcritor baixa sozinho, cerca de **31 GB**.
+
+Três regras pesam tanto quanto o número: áudio em 16 kHz mono **truncado em 39,5 s**; textos alvo **sem dígitos**; e WER **limitado a 100% por amostra**.
+
+O que ele não mede e costuma decidir a compra: latência até o primeiro áudio e estabilidade em texto longo.
+
+## O que é estável e o que muda
+
+**Estável:** o método de duas notas, publicar o baseline do próprio instrumento, o corte por tier e a lição de que ranking multilíngue é ranking de cobertura.
+
+**Atualizável:** cada número das duas listas. O leaderboard já mudou depois do anúncio — o post fala em **dez modelos** e chama o VoxCPM2 de nono; o GitHub lista **doze** e o põe em **décimo primeiro**. Os dois estão certos no próprio recorte.
+
+## Minha opinião
+
+Eu não olharia esse benchmark para escolher o vencedor. Olharia para entender que a nota global de um modelo de 110 idiomas é uma média sobre idiomas que o seu produto não usa.
+
+O Brasil está no lado fácil da tabela: português é Tier 1, o ASR acerta quase tudo e a faixa encolhe para 2%. Em português, **o diferencial deixou de ser acertar a palavra e passou a ser soar como a pessoa**.
+
+E quem escolhe pelo topo do ranking global costuma comprar um modelo que ganha em 110 idiomas e perde no único que importa. Não é paradoxo: é o que uma média sobre línguas significa.
+
+### O ranking do Higgs-Multilingual serve para escolher modelo em português?
+Serve como método, não como veredito: em português a acurácia empata na prática, e a decisão migra para similaridade de locutor, latência e estabilidade em texto longo.
+
+### Por que todos os modelos ficam com erro baixo em português?
+Porque português tem muitos recursos: o ASR transcreve as gravações reais com 0,15% de erro, contra 5,48% de média geral. Com o instrumento quase exato, sobra pouco espaço para errar.
+
+### Posso usar o WER como nota de qualidade da voz?
+Não sozinho. Ele mede inteligibilidade, não timbre nem prosódia, e carrega o erro do próprio transcritor — 13,28% nos idiomas do Tier 2.
+
+## Fontes
+
+- [Boson AI — Higgs-Multilingual: an open TTS benchmark for zero-shot voice cloning in 110 languages](https://www.boson.ai/blog/higgs-multilingual)
+- [GitHub — boson-ai/Higgs-Multilingual-Eval (leaderboard e método)](https://github.com/boson-ai/Higgs-Multilingual-Eval)
+- [Hugging Face — dataset bosonai/Higgs-Multilingual-Eval](https://huggingface.co/datasets/bosonai/Higgs-Multilingual-Eval)
+- [GitHub — facebookresearch/omnilingual-asr (Omnilingual ASR)](https://github.com/facebookresearch/omnilingual-asr)
+- [GitHub — microsoft/UniSpeech (verificação de locutor com WavLM)](https://github.com/microsoft/UniSpeech/tree/main/downstreams/speaker_verification)
