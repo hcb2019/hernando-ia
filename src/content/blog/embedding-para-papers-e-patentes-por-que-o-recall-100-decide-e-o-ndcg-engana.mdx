@@ -1,0 +1,115 @@
+---
+title: "Embedding para papers e patentes: por que o recall@100 decide e o nDCG engana"
+date: "2026-12-09"
+description: "SPECTER3 mede busca científica e de patentes em dois regimes. O recall@100 no corpus inteiro revela o que o nDCG@10 numa lista curta esconde."
+excerpt: "A Ai2 lançou quatro embedders de domínio para papers e patentes com um benchmark de 54 conjuntos. O número que decide não é o primeiro lugar no ranking: é a distância entre acertar numa lista curta e trazer o documento certo do corpus inteiro."
+author: "Hernando Candido"
+tags: [Embeddings, Busca Vetorial, Recuperação de Informação, RAG, SPECTER3, Benchmark, Engenharia de IA]
+sponsored: false
+premium: false
+readingTime: 7
+---
+
+A Ai2 publicou em **8 de dezembro** o SPECTER3: quatro embedders para papers e patentes e um benchmark de 54 conjuntos de teste. O primeiro lugar no ranking é a manchete. A coluna que muda decisão é outra.
+
+No SPECTER2, antecessor, a distância entre as duas formas de medir é de cinco pontos: **.721 de nDCG@10** contra **.671 de recall@100**. O índice deixa de fora quase um terço dos documentos relevantes.
+
+É essa distância que separa demo de busca que funciona.
+
+## O que foi publicado
+
+- **Quatro modelos**, Apache 2.0 e só em inglês: small (270M parâmetros, 640 dimensões), base (0,6B, 1.024), large (4B, 2.560) e late (0,6B, 128 dimensões por token).
+- **Leitura:** os densos treinam com até 4.096 tokens e leem papers de até 32 mil na inferência; o late vai a 8.192.
+- **Benchmark:** 11 tarefas de treino, 28 conjuntos de desenvolvimento e 54 de teste, com 827,7 mil linhas de treino.
+- **Dados:** papers, patentes, citações e consultas reais dos agentes Asta, de usuários que aceitaram contribuir.
+
+O SPECTER2 tem mais de 12 milhões de downloads e é opção do OpenReview para casar submissão com revisor. A base instalada explica o lançamento; o argumento técnico é outro.
+
+## O ranking parece bom; o corpus inteiro é que decide
+
+O benchmark faz a mesma pergunta de dois jeitos: no **ranking**, cada consulta ordena uma lista curta com um positivo e negativos rotulados por LLM; na **retrieval**, procura no corpus inteiro.
+
+- **SPECTER3-base:** .828 de nDCG@10 e 82,4% de recall@100.
+- **SPECTER3-large:** .845 e 83,8%.
+- **SPECTER3-small:** .802 e 80,0%.
+- **SPECTER2:** .721 e 67,1%.
+
+Um agente de pesquisa vive do segundo número. Se o documento relevante não volta no top-100, o modelo responde com o que voltou, e a resposta fica incompleta.
+
+![Gráfico de barras do nDCG@10 médio nos 54 conjuntos de teste, com SPECTER3-large, base e small à frente dos modelos de origem](https://www.datocms-assets.com/64837/1796702454-specter-bench-ranking-results-dec07.png)
+
+O corte treinado contra não visto: em nove conjuntos fora do treino o base faz .894 contra .861 do modelo de origem; nos dezessete treinados, o ganho é .065 contra .033.
+
+## O gargalo é o rótulo, não a arquitetura
+
+Antes de treinar, é preciso decidir o que é relevante, e é aí que o projeto se perde. Citação, clique e trecho citado são sinais incompletos: um paper que ninguém citou pode conter a evidência certa. Tratá-lo como negativo ensina o modelo a rebaixar o resultado útil.
+
+O SPECTER3 ataca em duas camadas: negativos difíceis vindos do BM25 de outras consultas e um **ModernBERT-large como filtro binário**, treinado com rótulos do Gemini 3.1 Pro, onde caso limítrofe conta como remoção.
+
+A avaliação teve o mesmo tratamento: listas de teste reanotadas com GPT-6.1, e o negativo só permanece se o positivo for julgado claramente mais relevante.
+
+**A release pública também carrega dívida de rótulo:** 12% das linhas de `citations_mix5` e 4% das de `search` listam menos de dez negativos e não entram no treino. Se o dado vendido como pronto tem esse buraco, o seu também tem.
+
+## Instrução vale mais do que parece, contexto longo vale menos
+
+O SPECTER3 trocou adapters por instrução em linguagem natural, no formato `Instruct:` antes da consulta. Documento não recebe instrução, então cada paper é embeddado uma vez e reaproveitado.
+
+A ablação mede o preço: remover a instrução custa **.006 de nDCG@10**; uma instrução genérica para todas as tarefas, ou tokens curtos de intenção, custa **.003 cada**.
+
+O contexto pede a mesma leitura. Os modelos leem 32 mil tokens, mas treinam com até 4.096 — e adicionar linhas longas de treino baixou a média de desenvolvimento, então a versão publicada treina só com passagens e consultas curtas.
+
+**Os 32K são capacidade de leitura, não habilidade treinada.**
+
+## O custo do late interaction
+
+O late interaction faz .830 contra .833 do base em 50 conjuntos: empate. A diferença é armazenamento: um vetor por token, cerca de **75 KB para um abstract de 300 tokens**, contra 4 KB por documento do base. O [post sobre token pooling](/blog/token-pooling-74-8-menos-vetores-com-97-8-do-ndcg-no-indice-colbert) mostra como cortar isso em índices multi-vetor.
+
+No denso, a compressão vai no sentido oposto: com Matryoshka, o **base truncado em 256 dimensões supera o modelo de origem em tamanho cheio**, e códigos binários de 1.024 bits chegam a .815. O documento sai de 4 KB para 128 bytes, com perda de qualidade que depende do corpus.
+
+## Como testar no seu corpus
+
+1. **200 a 500 consultas reais**, como o usuário digita.
+2. **Pool de candidatos** com BM25 e com o embedding atual, não só o que o modelo novo acha.
+3. **Rotule com LLM e revise uma amostra à mão.** Caso limítrofe? Descarte a linha.
+4. **Recall@100 antes de nDCG.** Documento que não chega ao top-100 não tem ordem.
+5. **Separe tarefas vistas de novas.** O agregado esconde ganho que veio só do formato treinado.
+6. **Teste documentos posteriores ao corte de treino.**
+7. **Teste 256 dimensões e código binário** no seu dado.
+
+## A armadilha que não aparece no log
+
+O SPECTER3-small, um Gemma 3, precisa rodar com atenção eager. Com o SDPA padrão, **batches de textos de tamanhos diferentes produzem embeddings corrompidos**.
+
+Sem exceção e sem aviso: a similaridade sai errada e o ranking continua sendo devolvido. Quem embedda um documento por chamada não vê; quem embedda o corpus em lote vê e culpa o índice.
+
+O custo também inverte. Em 32 mil tokens ele exige cerca de 45 GB de GPU por causa da atenção eager, contra 2 GB do base. **O modelo menor deixa de ser o mais barato no contexto que o marketing destaca.**
+
+## Minha Opinião
+
+Benchmark de recuperação é, antes de tudo, um projeto de rotulagem. Envelhecem os decimais; fica o método de decidir o que é relevante e como impedir que o negativo falso ensine o modelo errado.
+
+Quase todo time pula essa etapa e vai comparar modelos no leaderboard. Depois compra o maior, sobe o índice e descobre em produção que a busca "às vezes" não acha.
+
+Em domínio estreito, o pequeno especializado ganha do geral: o SPECTER3-small, com 270M, faz .802 contra .792 de um geral de 0,6B. Mas nenhum número responde pela sua base. Só o seu conjunto de consultas responde.
+
+## Takeaways
+
+- **Meça recall@100 no corpus inteiro antes de olhar nDCG@10.** É o número que separa busca útil de demo bonito.
+- **O rótulo é o ativo.** Filtre negativo falso com cross-encoder e reanote a avaliação com um LLM antes de acusar o modelo.
+- **Especialização de domínio vence tamanho**, e 32K de contexto é capacidade de leitura, não habilidade treinada.
+
+### nDCG@10 ou recall@100: qual usar para avaliar busca?
+
+Use recall@100 para decidir se a busca funciona e nDCG@10 para decidir se a ordem está boa. O primeiro mede se o documento certo chega ao índice de candidatos; o segundo, se ele aparece no topo. Um modelo pode ir bem no segundo e mal no primeiro.
+
+### Vale usar um embedding específico de domínio em vez de um modelo geral maior?
+
+Vale quando o vocabulário é estreito, como patente, biomedicina ou norma técnica. No SPECTER-Bench, um embedder pequeno ajustado ao domínio superou modelos gerais maiores. Fora do domínio de treino, a vantagem desaparece.
+
+## Fontes
+
+- [Fonte: Hugging Face Blog — Ai2, SPECTER3](https://huggingface.co/blog/allenai/specter3)
+- [Fonte: Model card SPECTER3-base](https://huggingface.co/allenai/specter3-base)
+- [Fonte: Model card SPECTER3-large](https://huggingface.co/allenai/specter3-large)
+- [Fonte: Dataset SPECTER-Bench](https://huggingface.co/datasets/allenai/specter-bench)
+- [Fonte: Repositório Ai2 no GitHub](https://github.com/allenai/specter3)
