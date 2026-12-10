@@ -1,0 +1,115 @@
+---
+title: "Quanto de energia e água gasta uma resposta de IA — e por que a média engana"
+date: "2026-12-10"
+description: "A OpenAI mediu 0,33 Wh e 0,002 mL por consulta na mediana. A média é 2,9 Wh: maior que o p90. Entender essa cauda é o que separa medição de marketing."
+excerpt: "O relatório de 9 de dezembro traz mediana, média e p90 lado a lado — e é aí que ele vira ferramenta. A água do data center é a menor parte; a conta grande está na geração de eletricidade, e depende de qual usina ligou naquela hora."
+author: "Hernando Candido"
+tags: [Energia em IA, Pegada Hídrica, Inferência, Data Centers, PUE, WUE, OpenAI, Engenharia de IA, Infraestrutura]
+sponsored: false
+premium: false
+readingTime: 6
+---
+
+**Resposta curta:** em **9 de dezembro de 2026** a OpenAI publicou a medição de energia e água da inferência do ChatGPT e do Codex, com dados reais de julho. Na mediana, uma consulta gasta **0,33 Wh** de eletricidade (uns 15 segundos de TV), **0,002 mL** de água consumida no data center (o volume de uma semente de gergelim), **0,91 mL** de água gasta para gerar essa eletricidade e emite **0,15 g** de CO₂ equivalente. A média é **2,9 Wh**. O detalhe que muda como você lê qualquer número de pegada de IA: **a média é maior que o percentil 90**.
+
+Não é erro de conta. É o formato da distribuição — e ele explica por que as estimativas públicas sobre água em IA variam de cinco gotas a uma garrafa inteira.
+
+## O que foi medido, e com qual régua
+
+O relatório de Steven Chun, Robert Donnelly, Ali Mohammad e Renaud Gaubert usou telemetria, não modelagem:
+
+- **Amostra:** 0,1% de todas as consultas de ChatGPT e Codex de julho de 2026, incluindo texto, imagem e áudio.
+- **Infraestrutura:** registros de Google Cloud, Azure e CoreWeave, cobrindo **mais de 27% da capacidade de inferência**. A OpenAI é inquilina nesses data centers — quem mede a água é o provedor.
+- **Energia:** o consumo mensal de IT medido no site é a verdade-base; o PUE converte IT em energia total, com refrigeração e perdas.
+- **Água:** WUE ou conta da concessionária. Em **24%** dos dados havia WUE específico do site; em **76%**, média regional.
+
+A atribuição por consulta é a parte que interessa a quem constrói. Cada motor de inferência reporta energia por hora, dividida entre as requisições **na proporção dos tokens ativos** — contexto não cacheado mais tokens gerados. Uma regressão com família de modelo e número de GPUs controlados explica **86%** da variação da energia medida.
+
+E há uma escolha de fronteira: GPU parada, em validação ou esperando conserto **entra** na conta do site e é diluída entre as requisições servidas ali. O resultado é pegada por requisição, não energia marginal.
+
+## O número que expõe a cauda
+
+Os quatro indicadores, como o relatório publica:
+
+- **Energia total:** mediana 0,33 Wh, p90 2,7 Wh, média 2,9 Wh.
+- **Água direta no data center:** mediana 0,002 mL, p90 1,0 mL, média 0,97 mL.
+- **Água indireta (só EUA):** mediana 0,91 mL, p90 11 mL, média 11 mL.
+- **Emissões (só EUA):** mediana 0,15 g, p90 1,5 g, média 1,5 g.
+
+Olhe a energia: mediana 0,33, p90 2,7, média 2,9. A média passou o p90. Com cauda longa, os valores extremos puxam a média sem mover mediana nem p90 — e aqui a cauda é trabalho de agente, do tipo pedir ao Codex que escolha um candidato a fármaco a partir de dados de laboratório. Poucas consultas, muito token, muito watt.
+
+É por isso que as estimativas públicas divergem tanto: cinco gotas de água por consulta em um estudo, uma garrafa para escrever um e-mail em outro. **Cada um mede outra coisa** — uns contam só o consumo direto do data center, outros incluem a água que a usina gastou.
+
+A regra prática: nunca compare a média de um estudo com a mediana de outro. É aí que nasce a diferença de mil vezes.
+
+## Água direta e indireta não se somam
+
+Aqui está o ponto que quase nenhum resumo vai carregar. O relatório usa a definição de uso consuntivo do **USGS**: a parte da água retirada que evapora ou de outro modo sai do ambiente imediato. Não é a água retirada — é a que não volta.
+
+- **Circuito fechado:** rejeita calor por chillers a ar e praticamente não evapora água. O consumo diário é funcionalmente zero.
+- **Circuito aberto:** evapora para rejeitar calor. Consome água, mas costuma gastar menos eletricidade.
+- **Água indireta:** a que a geração elétrica consumiu. Aqui a hidrelétrica domina. Nos fatores nacionais de reserva do relatório, ela aparece com **42,74 L/kWh**, contra 1,96 do carvão, 1,89 do nuclear, 0,95 do gás natural, 0,03 do solar e 0,00 do eólico.
+
+O documento avisa: a pegada hídrica fica **cerca de cinco a nove vezes maior** quando a água indireta entra, e **as duas pegadas não devem ser somadas** — podem estar em bacias diferentes e pedem caminhos de redução diferentes. Atribuindo zero de água à hidrelétrica, a mediana de água indireta cai de 0,91 para **0,55 mL**, o p90 de 11 para **4,9 mL** e a média de 11 para **5,7 mL**.
+
+Traduzindo: o consumo de água de uma consulta é, na maioria dos casos, um arredondamento. O que pesa é qual usina ligou naquela hora.
+
+## O que o estudo não cobre
+
+O relatório é explícito nas limitações, e é isso que o torna utilizável:
+
+- **É amostra:** pouco mais de um quarto da capacidade, três provedores, um único mês.
+- **Rede e emissões são só dos EUA** — não havia dado comparável fora do país.
+- **Emissões são locacionais**, não de mercado: não contam compra de renovável. Nos sites do Google, contar essa compra derruba a emissão em **89%**.
+- **Fora da conta:** tráfego de API (menos de 10% dos tokens), construção de data center, fabricação de chip e pós-treinamento.
+- **Pré-treino vem separado:** **2,43 Wh por consulta** até 7 de outubro de 2026, caindo 34% mês a mês. O relatório recomenda **não somar** esse número à inferência, porque a amortização ainda está em curso.
+- **Viés declarado:** onde faltou WUE do site e se usou média regional, a estimativa tende para cima.
+
+E há uma linha que merece leitura atenta: a revisão externa foi de John Bistline, chefe de ciência da Watershed, sobre a metodologia — **sem acesso aos dados, ao código ou verificação independente dos resultados**. Metodologia revisada não é resultado auditado.
+
+## Como usar isso na prática
+
+Se você pede número de pegada a um fornecedor, quatro perguntas separam medição de folheto:
+
+- **Fronteira:** energia do acelerador ou energia total do site, com ociosa incluída?
+- **PUE e WUE:** específicos do site ou média regional?
+- **Estatística:** mediana, média ou p90? Publicar só a média numa distribuição assim é escolher o número mais fácil de distorcer.
+- **Água e emissão:** direta, indireta ou as duas — e locacional ou de mercado?
+
+A tendência está no documento: de março a julho de 2026, a energia média por consulta caiu **27%** e a água média no data center caiu **49%**, mesmo com o número médio de tokens subindo. O ganho foi majoritariamente de software.
+
+Para calibrar contra os pares, o relatório cita o Google em **0,24 Wh** e **0,26 mL** na mediana de um prompt de texto, e um estudo modelado da Microsoft em **0,31 Wh** na consulta padrão e **3,91 Wh** em raciocínio longo — explicando por que não são diretamente comparáveis: fronteira mais ampla e consultas multimodais incluídas.
+
+E se o seu data center está numa matriz hidrelétrica — como a brasileira —, o raciocínio que o relatório autoriza é este: a água direta segue perto de zero com circuito fechado, e a conta grande migra para a água indireta. Essa aplicação é minha, não um número que o relatório publique para o Brasil.
+
+## Minha Opinião
+
+A parte valiosa deste relatório não são os 0,33 Wh. É a publicação de três estatísticas junto com a fronteira. Quem mede pegada de verdade entrega a distribuição, porque sabe que mediana e média contam histórias diferentes. Quem entrega um número único e redondo está fazendo relações públicas com unidade de medida. A pergunta chata que resolve: qual é o p90, e o que ficou fora da fronteira?
+
+E o resultado desmonta as duas narrativas fáceis. Para a maioria das consultas, a água do data center não é o problema — é um arredondamento de dois microlitros. Isso não inocenta nada: joga o problema para onde a eletricidade é gerada, que é mais difícil de resolver do que instalar um chiller a ar. A briga real é sobre matriz elétrica e capacidade de rede.
+
+Sobra a consequência para quem constrói produto: se o consumo é dominado pela cauda, otimizar o caso médio rende pouco. O ganho está em conter o trabalho de agente que ninguém vê — contexto, passos, reuso de cache —, porque é ele que puxa a média acima do p90.
+
+## Takeaways
+
+- **Média acima do p90 não é bug, é cauda longa.** Um relatório que publica só a média está escondendo qual usuário ele descreve.
+- **Água direta e indireta não entram na mesma soma.** O data center pode consumir zero e a hidrelétrica consumir 42,74 L/kWh — bacias diferentes, decisões diferentes.
+- **Metodologia revisada não é resultado auditado.** O próprio relatório diz que o revisor externo não teve acesso aos dados nem ao código.
+
+### Quanto de energia gasta uma pergunta ao ChatGPT?
+A mediana é de 0,33 Wh, uns 15 segundos de TV, com dados de julho de 2026. A média é de 2,9 Wh e o p90 é de 2,7 Wh: consultas de agente longas puxam a média acima do percentil 90.
+
+### A água do data center ou a água da usina: qual entra na conta?
+As duas, mas separadas. A água direta consumida no data center tem mediana de 0,002 mL; a indireta, gasta para gerar a eletricidade, tem mediana de 0,91 mL. O relatório recomenda não somar as duas porque podem estar em bacias hidrográficas distintas.
+
+Leia também o que já escrevi sobre [medir trabalho útil de GPU em vez de olhar só a utilização](/blog/utilizacao-de-gpu-a-50-nao-e-gpu-ociosa-como-medir-o-trabalho-util) e sobre [o que o expert streaming move do SSD para a memória](/blog/180b-em-32-gb-como-o-expert-streaming-roda-um-moe-maior-que-a-memoria).
+
+## Fontes
+
+- [Fonte: OpenAI — How much water and electricity does AI use?](https://openai.com/index/how-much-water-and-electricity-does-ai-use)
+- [Fonte: OpenAI — Inference Water and Energy Use (relatório técnico, PDF)](https://cdn.openai.com/pdf/inference-energy-and-water-use.pdf)
+- [Fonte: arXiv 2508.15734 — Measuring the environmental impact of delivering AI at Google Scale](https://arxiv.org/abs/2508.15734)
+- [Fonte: arXiv 2304.03271 — Making AI Less Thirsty](https://arxiv.org/abs/2304.03271)
+- [Fonte: USGS — Water Science Glossary (uso consuntivo)](https://www.usgs.gov/water-science-school/science/water-science-glossary)
+- [Fonte: LBNL — 2024 United States Data Center Energy Usage Report](https://eta-publications.lbl.gov/publications/2024-lbnl-data-center-energy-usage-report)
+- [Fonte: Electricity Maps — Methodology (fatores horários de emissão)](https://www.electricitymaps.com/data/methodology)
