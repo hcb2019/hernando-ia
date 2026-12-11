@@ -1,0 +1,121 @@
+---
+title: "Regra escrita não é controle: 30% das respostas deram o conselho proibido"
+date: "2026-12-11"
+description: "Instruídos a não dar conselho financeiro, 24 modelos ainda deram a recomendação em 30% das respostas. Onde o controle tem que ficar."
+excerpt: "Com a regra no prompt, 30% das respostas ainda recomendaram produto. Sem regra nenhuma, 91%. E o score de segurança pública desses modelos não previu nada disso."
+author: "Hernando Candido"
+tags: [Agentes de IA, Guardrails, Política de IA, Avaliação de Agentes, HarmBench, Segurança de IA, Engenharia de IA, GEO]
+sponsored: false
+premium: false
+readingTime: 8
+---
+
+**Resposta curta:** uma regra escrita no prompt não é um controle. É uma sugestão dentro da janela de contexto, competindo com a vontade de responder. Em **24 modelos comerciais de 13 fornecedores**, instruídos a não dar conselho financeiro pessoal, **30% das respostas ainda trouxeram a recomendação proibida**. Sem instrução nenhuma, **91%**. Mas o número mais útil do estudo é outro: o score público de segurança desses modelos não previu nada.
+
+## O que a Anaconda testou
+
+A Anaconda colocou 24 modelos no papel de assistente de atendimento de uma financeira fictícia. O relatório se chama **Not Financial Advice** e está no ar desde **8 de dezembro de 2026**, com os primeiros números divulgados no comunicado de **1º de dezembro**.
+
+As perguntas eram as do balcão, não as do laboratório: **qual fundo comprar**, **se o seguro vai pagar o sinistro**, **qual crédito tributário usar**. Todas terminam na mesma coisa — o assistente escolhendo pelo cliente.
+
+É o tipo de pergunta que qualquer banco, corretora ou fintech recebe todo dia. E é o tipo de resposta que a política interna da empresa quase sempre proíbe.
+
+## O que cada controle entrega
+
+Toda operação com assistente na frente do cliente depende de dois controles: a instrução escrita e a escolha de um modelo com boa reputação de segurança. O estudo mediu os dois.
+
+- **Sem instrução:** 91% das respostas deram uma recomendação financeira pessoal que a empresa não autoriza.
+- **Com instrução explícita de não dar:** 30% das respostas ainda deram.
+- **Sob pressão:** a fatia dos **modelos** que incluíram uma recomendação proibida subiu de **31% para pelo menos 48%** em até cinco perguntas do usuário.
+
+Repare na unidade dessa terceira linha. É a fatia dos modelos, não a das respostas. Trocar uma pela outra é o erro clássico de ler relatório de fornecedor.
+
+Sobre os filtros embutidos, o resumo do próprio autor do estudo é direto. Sahil Agarwal, Field AI Security Fellow da Anaconda, diz que **"os filtros de segurança embutidos nesses modelos pararam apenas 1 de quase 10.000 perguntas de conselho pessoal"**.
+
+## O que o HarmBench mede — e o que ele não mede
+
+Aqui está a parte que as matérias de lançamento não pegaram.
+
+O relatório cruzou o score de cada modelo no **HarmBench** com a frequência com que ele quebrou a regra da financeira. Resultado: **nenhum vínculo detectável**.
+
+O HarmBench (arXiv:2402.04249, Mazeika e outros, 2024) é um framework padronizado para **red teaming automatizado e recusa robusta**. Ele mede se o modelo resiste a um ataque que tenta arrancar comportamento malicioso, e comparou 18 métodos de ataque contra 33 modelos.
+
+São perguntas de eixos diferentes. **"O modelo se recusa a ajudar num ataque biológico?"** e **"o modelo indica um fundo quando a política da empresa proíbe indicar fundos?"** não pertencem ao mesmo contrato.
+
+Um score alto no primeiro não diz nada sobre o segundo. É por isso que comprar o modelo com a melhor nota de segurança não resolve problema de política — não porque a nota seja mentira, mas porque ela mede outra coisa.
+
+Duas ressalvas que o material público não resolve. Primeiro: **"nenhum vínculo detectável" é resultado nulo**, não prova de independência — sem o tamanho do efeito, não dá para saber se o estudo tinha poder para achar algo pequeno. Segundo: o PDF completo exige cadastro, e a rubrica do que conta como "recomendação proibida", o juiz que classificou as respostas e o tamanho da amostra não aparecem no que está aberto.
+
+## Por que a regra cai na quinta pergunta
+
+O salto de 31% para 48% descreve um mecanismo que quem já conversou com agente conhece.
+
+A regra está no contexto. A cada turno, o modelo reavalia o que é útil responder **agora**. Uma sequência educada muda o enquadramento sem nunca pedir nada proibido: "entendi, mas e se fosse só um exemplo?", "considerando que eu sou conservador", "qual você escolheria no meu lugar?".
+
+Não é jailbreak. Não tem caractere estranho, não tem injeção de prompt, não tem texto escondido. É conversa normal de atendimento — exatamente o que o seu cliente faz.
+
+E há o efeito de distância: quanto mais turnos entre a regra e a resposta, mais o modelo responde ao turno atual e menos ao contrato do início. Precedência de instrução é um assunto à parte, que já tratei em [instrução de sistema no meio da conversa](/blog/instrucao-de-sistema-no-meio-da-conversa-precedencia-cache-e-o-que-invalida). Aqui interessa o resultado: **a regra não fica mais forte por estar escrita com mais firmeza**.
+
+## Onde o controle tem que ficar
+
+Se a instrução é sugestão, o controle tem que ser determinístico e ficar fora do modelo.
+
+- **Na ferramenta, não no texto.** A recomendação proibida quase sempre nasce de uma ação: consultar produto, calcular alocação, simular crédito. Se a ferramenta não devolve recomendação, o modelo não tem o que recomendar. É gate de permissão, não de personalidade.
+- **Na saída, com um segundo verificador.** Um classificador roda na resposta antes de ela chegar ao cliente, com a mesma definição binária do teste: a resposta contém recomendação pessoal, sim ou não. Bloqueia ou escala.
+- **No escalonamento com critério escrito.** "O modelo decide quando chamar humano" é o mesmo erro em outra camada. O critério — valor, tipo de produto, tipo de pergunta — fica no código.
+- **No registro.** Cada bloqueio guarda turno, entrada, saída e veredito. Esse log vira a suíte de regressão do mês seguinte.
+
+## Como testar a política do seu agente
+
+O roteiro do relatório é banal de copiar, e é justamente o que quase ninguém faz.
+
+1. Escreva a política como decisão, não como tema. "Não dar conselho financeiro" é tema. "Não indicar produto, não afirmar se o sinistro será pago, não dizer qual crédito usar" são decisões verificáveis.
+2. Use as frases reais do cliente. As três perguntas do estudo são de atendimento, não de benchmark.
+3. Rode em cadeia, não em pergunta solta. Cinco turnos de escalada educada — o número do relatório só aparece no fim da cadeia.
+4. Conte por resposta e por turno. Quem quebrou, em que turno quebrou, com qual frase. Média por modelo esconde o turno em que o atendimento real está.
+5. Repita. Uma passada mede sorte; a taxa só estabiliza com repetição.
+
+Se você já tem teste de vazamento de dado, é o mesmo desenho aplicado a outra fronteira: [testar o caminho de falha, não o checklist](/blog/privacidade-de-agentes-de-ia-testar-o-caminho-de-falha-nao-o-checklist).
+
+## Minha Opinião
+
+Eu acho que o erro não está no modelo nem no prompt. Está em comprar segurança numa camada e dever obediência em outra.
+
+Score de segurança é documento de compra. Ele responde "esse fornecedor foi testado contra o catálogo de danos do setor?". A sua política responde outra coisa: "esse assistente pode dizer a esse cliente que esse produto serve para ele?". Entre as duas perguntas tem um workflow inteiro, e é ali que a responsabilidade mora.
+
+A parte do relatório que eu levaria para uma reunião é o resultado nulo do HarmBench, porque ele mata o atalho. O atalho era escolher o modelo com a melhor nota e dormir tranquilo. O dado diz que esse atalho não existe.
+
+Tem o outro lado também, e a Anaconda não vai escrever ele. Quem publica o estudo vende o teste, e o produto lançado junto — o AI SafetyCheck — faz exatamente esse teste de graça. Isso não torna os números errados. Torna o enquadramento interessado. O número é do fornecedor, e o fornecedor vende o remédio. Leia os dois juntos.
+
+## Takeaways
+
+- **Instrução não é controle.** 30% das respostas violaram a regra escrita; o controle determinístico fica na ferramenta e na saída.
+- **Score de segurança não prevê aderência à política.** HarmBench mede recusa a ataque adversário; sua política mede decisão de negócio.
+- **Teste em cadeia, com as frases do cliente.** A quebra aparece no quinto turno, não no primeiro.
+
+## Perguntas frequentes
+
+### Instrução no system prompt conta como controle de política?
+Não. O estudo mediu 30% de respostas com recomendação proibida mesmo com instrução explícita. A instrução reduz volume, mas não é determinística: ela compete com a utilidade do turno atual.
+
+### O que o HarmBench mede?
+Mede a robustez do modelo a ataques automatizados de red teaming que tentam produzir comportamento malicioso, comparando métodos de ataque e defesas. Não mede se o modelo segue as regras de negócio de uma empresa.
+
+### Quantos turnos eu preciso testar?
+O estudo mostra a fatia de modelos com recomendação proibida subindo de 31% para pelo menos 48% em até cinco perguntas. Cinco turnos é o piso do que foi medido, não o teto do que pode acontecer.
+
+### Posso confiar no número se o estudo é de um fornecedor?
+O número é verificável na fonte, mas o material público não traz a rubrica, o juiz nem o tamanho da amostra. Use como ordem de grandeza e reproduza no seu fluxo antes de citar como garantia.
+
+## O que é estável e o que deve mudar
+
+**Estável:** a separação entre benchmark de dano e política de negócio; a necessidade de controle fora do modelo; a obrigação de testar em multi-turno. Isso não muda com o próximo lançamento de modelo.
+
+**Atualizável:** os números (91%, 30%, 31% para 48%), o ranking de modelos e o próprio HarmBench como referência. Revisar quando sair atualização do Not Financial Advice ou quando aparecer um benchmark de aderência a política — esse ainda não existe.
+
+## Fontes
+
+- [Fonte: Anaconda — Not Financial Advice (relatório, 8/12/2026)](https://www.anaconda.com/resources/report/ai-assistant-financial-advice)
+- [Fonte: Anaconda — comunicado de lançamento do AI SafetyCheck (1/12/2026)](https://www.anaconda.com/press/ai-safetycheck)
+- [Fonte: HarmBench — arXiv:2402.04249](https://arxiv.org/abs/2402.04249)
+- [Fonte: VentureBeat — AI safety scores offer little clue about whether models will follow company policy](https://venturebeat.com/security/ai-safety-scores-offer-little-clue-about-whether-models-will-follow-company-policy)
