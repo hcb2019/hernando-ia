@@ -1,0 +1,104 @@
+---
+title: "KV cache no SSD: o que o MFlashKV ganha e o que ele cobra do modelo"
+date: "2026-12-12"
+description: "MiniMax abriu o MFlashKV: KV cache em SSD com vazão de HBM em sessões de agente. O que ele ganha, o que cobra em acurácia e o que medir no seu stack."
+excerpt: "A MiniMax abriu o motor que serve o KV cache do MiniMax-M4 direto do NVMe. Em 1.152 sessões o all-HBM cai para 2,1K tokens/s; o SSD sustenta 47,6K."
+author: "Hernando Candido"
+tags: [KV Cache, Inferência de LLM, MiniMax M4, Sparse Attention, Armazenamento, Agentes de IA, Benchmark, Engenharia de IA]
+readingTime: 6
+sponsored: false
+premium: false
+---
+
+**Resposta curta:** o MFlashKV, aberto pela MiniMax em **7 de dezembro de 2026**, serve o KV cache do **MiniMax-M4** a partir de SSDs NVMe e sustenta vazão de HBM: **53,8 mil tokens/s** sob alvo de **25 ms** de TPOT mediano, contra **38,8 mil** do all-HBM. O preço que os resumos pulam: sem retreinar, o desenho completo cai de **81,8% para 32,8%** no multi-key do RULER-32K.
+
+![Figura 8 do paper do MFlashKV: o escalonamento por camada mostra o indexador da camada L rodando em paralelo com o bloco MoE da camada L menos 2, e as leituras de KV terminando antes da atenção da camada L](https://arxiv.org/html/2612.09588v1/fig_arch_schedule.png)
+
+Guardar cache em SSD não é novo: o HiCache e o Janus já fazem. Novo é transformar **o momento da escolha dos blocos** em decisão de arquitetura, o que o paper (arXiv 2612.09588, de **6 de dezembro de 2026**) chama de co-desenho modelo-armazenamento: o ganho vem de mudar o modelo, não o disco.
+
+## Por que o HBM não fecha a conta
+
+O alvo é sessão de agente, não chat curto. Nas traces DeepSWE do paper, **a sessão mediana ocupa 5,48 GB de KV**, e sessão pausada esperando tool call não pode perder esse histórico.
+
+Uma unidade de serving de dois nós hospeda de **1.700 a 4.000 sessões**, o que pede **9,4 a 21,9 TB** de KV. O DRAM dela tem **4 TB**.
+
+- **Requisição média:** **114,4 mil tokens** de prompt e 0,77 mil de saída.
+- **Modelo:** MiniMax-M4, **3 trilhões** de parâmetros e **68 camadas**, com 429 sessões e **51.225 requisições** no teste.
+
+DRAM só desloca o gargalo; em SSD sobra capacidade, mas o tempo de ida e volta é o problema.
+
+## As cinco decisões que fazem o SSD acompanhar
+
+- **Lookahead de 2 camadas:** o indexador da camada L escolhe o Top-k com o estado pré-MoE da camada L-2, e a escolha é definitiva. Sem correção, sobra janela entre selecionar e buscar.
+- **Índice comprimido:** um Softmax Pool aprendido junta cada 4 chaves em 1 e guarda em **FP4**. O índice fica na HBM e o scan cabe no bloco MoE anterior.
+- **Bloco de página:** **16 tokens em FP8** viram uma página alinhada de **4 KiB**. Cada bloco faltante custa exatamente **uma** leitura.
+- **I/O pela GPU:** o warp escreve o comando NVMe e toca a campainha no SSD remoto por RDMA unilateral, via DOCA GPUNetIO.
+- **Cache e warm-up:** um pool LRU exato por GPU, aquecido com as seleções do prefill. Sem warm-up, o acerto por turno fica em **81,6%** (91,5% no regime estável); pré-carregar 512 tokens sobe para **90,5%** e corta **25%** das leituras.
+
+## Onde a latência aparece
+
+A Tabela 1 mede leitura de 4 KiB: **32,3 µs** (P50) e **37,1 µs** (P99) num SSD local, contra **65,6 µs** e **82,4 µs** no remoto. A rede dobra o número.
+
+O que decide é o empilhamento: **16 leituras em série** somam **802,1 µs**, quase uma camada de decode inteira (812 µs no paper), enquanto as mesmas 64 em lote fecham em **137,0 µs**. **Serializar é o que mata, não o SSD.**
+
+## O que acontece quando o cache estoura
+
+- **768 sessões (cabe no HBM):** 38,5 mil tokens/s contra 38,8 mil do all-HBM, ou **99,3%**. Espera por leitura em **1,7%** do decode; o Janus, nos mesmos SSDs, espera **23,4%**.
+- **1.152 sessões (passa do HBM):** o all-HBM **desaba para 2,1 mil tokens/s**, porque histórico despejado precisa ser recomputado. O HiCache copia **29,9 TB** em 600 segundos para restaurar. O MFlashKV entrega **47,6 mil tokens/s** com **0,8%** de stall.
+- **1.920 sessões:** **53,8 mil tokens/s** e **70,0 requisições/s**, contra **42,9** do Janus. No total, o paper fecha em **1,5 a 1,8 vez** a vazão, com **48% a 52%** menos TPOT.
+
+## O preço está na Tabela 4, não no gráfico de vazão
+
+A Tabela 4 pega um checkpoint sem adaptação e mostra o custo de cada peça.
+
+- **Lookahead sozinho, 2 camadas:** multi-key cai de **81,8% para 70,2%**, com SWE quase estável.
+- **Compressão com AvgPool 4x:** derrete, **28,2%**. É por isso que o pool é aprendido em vez de ser média.
+- **Desenho completo, sem retreino:** **32,8%** em multi-key, com CWE de 63,3 para **88,6%** e SWE quase intacto (24,54).
+
+O combo que entrega a vazão é o que mais machuca a recuperação seletiva. Com mid-training em etapas e SFT, a qualidade volta: DeepSWE a **43,48** contra 40,22 e AIME a 88,52. O erro é ler "HBM speed" como ganho de graça para o modelo que você já roda.
+
+## O que vem no repositório
+
+O código é **MIT**, e é só uma parte: o motor de leitura e escrita em NVMe, não o modelo co-treinado.
+
+- O módulo `mflashkv_target.ko` **toma posse exclusiva** do controlador NVMe e desvincula o driver nativo: exige desmontar filesystems, desligar swap e parar o I/O. No paper, o pool tinha 32 SSDs em quatro nós. Ler é reversível; escrever não.
+- O exemplo de escrita ignora o filesystem e grava 4 KiB do início do namespace 1, onde pode haver tabela de partição. O README manda usar SSD offline.
+- Requisitos: Linux x86-64, GPU Hopper ou mais nova, CUDA 12.2, RoCEv2 com DOCA 3.4 e GPUDirect RDMA. No lado Huawei, Ascend 950 AIV.
+
+Sobre custo, o blog da MiniMax fala em **cerca de 99,4% mais barato por gigabyte** que HBM, com preços de novembro de 2026. É número do fornecedor.
+
+## Como medir no seu stack
+
+A decisão não é adotar MFlashKV hoje: é saber onde seu cache quebra.
+
+- **Read stall em % do tempo de decode:** separa 1,7% de 23,4% e não aparece no dashboard padrão.
+- **TPOT no P50 e no P90:** a média esconde a cauda que o usuário sente.
+- **Acerto por turno, não só no regime estável:** 81,6% contra 91,5% é a distância entre benchmark e sessão real.
+- **Recomputar contra buscar:** histórico despejado vira prefill repetido, e foi isso que derrubou o all-HBM para 2,1 mil tokens/s.
+
+Se o runtime não escolhe quando a seleção acontece, você está no regime do Janus: leitura corretiva na frente da atenção. Antes disso, vale ler o que muda no seu [cache de agente](/blog/cache-engineering-o-que-apagar-do-kv-cache-do-agente-e-o-que-nunca-cortar) e como medir [GPU ocupada sem trabalho útil](/blog/utilizacao-de-gpu-a-50-nao-e-gpu-ociosa-como-medir-o-trabalho-util). O [expert streaming](/blog/180b-em-32-gb-como-o-expert-streaming-roda-um-moe-maior-que-a-memoria) é outra coisa: move pesos, não histórico.
+
+## Minha leitura
+
+O que interessa no MFlashKV não é o SSD. É a confirmação de que, em inferência longa, **arquitetura e infraestrutura deixaram de ser camadas separadas**: escolher qual bloco ler virou parte do treino.
+
+Quem não pode retreinar não compra o ganho, e é melhor saber disso antes de comprar SSD. Também desconfiaria de "velocidade de HBM" sem workload: 53,8 mil tokens/s é alvo de 25 ms, prompt de 114 mil tokens e batch grande.
+
+## Estável ou atualizável
+
+**Estável:** o contrato de 4 KiB por bloco de 16 tokens, a exigência de co-treino, o índice FP4 na HBM e a checklist de medição.
+
+**Atualizável:** vazão e TPOT, suporte a hardware (Ascend 950DT é recente) e adoção em vLLM e SGLang. Se algum release trouxer lookahead sem retreino, a seção de acurácia precisa ser reescrita.
+
+### O MFlashKV substitui o HBM?
+Não. Ele guarda o KV histórico em SSD e mantém os blocos quentes na HBM. Sem HBM para esses blocos e para o índice comprimido, a vazão não se sustenta.
+
+### Dá para usar sem retreinar o MiniMax-M4?
+O motor de I/O, sim. O ganho de vazão depende do lookahead treinado e do pool aprendido: sem retreino, o paper mede 32,8% de multi-key, contra 81,8% da base.
+
+## Fontes
+
+- [MFlashKV: LLM Model and Storage Infrastructure Co-Design for High-Performance Sparse Attention Serving (arXiv 2612.09588)](https://arxiv.org/abs/2612.09588)
+- [Repositório MiniMax-AI/MFlashKV no GitHub, licença MIT](https://github.com/MiniMax-AI/MFlashKV)
+- [MiniMax: MFlashKV Open Source, 7 de dezembro de 2026](https://www.minimax.io/blog/mflashkv-open)
+- [Paper em PDF, versão do repositório](https://github.com/MiniMax-AI/MFlashKV/blob/main/docs/MFlashKV-MiniMax.pdf)
