@@ -1,0 +1,97 @@
+---
+title: "Preço por token não é custo por tarefa: a conta do GPT-6.3 Astra e da Curative"
+date: "2026-12-13"
+description: "Mesmo preço de tabela, 11 vezes mais caro por tarefa: o que o anúncio do GPT-6.3 Astra e a escada de modelos da Curative ensinam sobre custo real de agente."
+excerpt: "O Astra e o Fable 5.2 cobram os mesmos US$ 8/US$ 40 por milhão de tokens e o Fable saiu US$ 49,98 por tarefa contra US$ 4,40. A Curative baixa essa conta descendo de modelo, não trocando de fornecedor."
+author: "Hernando Candido"
+tags: [Custo de Agente, GPT-6.3 Astra, Curative, Economia de IA, Inferência de LLM, Agentes de IA, Roteamento de Modelos, Engenharia de IA]
+readingTime: 7
+sponsored: false
+premium: false
+---
+
+**Resposta curta:** lançado em **11 de dezembro de 2026**, o GPT-6.3 Astra manteve o preço de API do 6.2 — **US$ 8** por milhão de tokens de entrada, **US$ 0,40** de entrada em cache e **US$ 40** de saída. O Claude Fable 5.2 cobra exatamente o mesmo por token. Mesmo assim, no Terminal-Bench 4.1 a tarefa saiu por **US$ 4,40** no Astra e **US$ 49,98** no Fable.
+
+A diferença não está na etiqueta: está em quantos tokens de raciocínio o modelo queima antes de entregar. É comparar combustível por litro sem olhar o consumo.
+
+A segunda metade da conta vem da Curative, operadora de saúde que vende planos para empresas. Ela paga cerca de **US$ 2 milhões por mês** em modelos e espera economizar **US$ 10 milhões por ano** cortando contratos de software.
+
+## O que a tabela do anúncio mostra
+
+A OpenAI publicou, no anúncio do Astra, o **custo estimado por tarefa** de cada benchmark ao lado da nota. É ali que o preço por token perde a função.
+
+- **Terminal-Bench 4.1:** Astra 67,3% a US$ 4,40 por tarefa; Claude Fable 5.2 65,8% a US$ 49,98.
+- **AA Intelligence Index v5.0.2:** Fable 5.2 ganha em nota, 64,8 contra 64,0, e custa US$ 26,54 por tarefa contra US$ 6,13.
+
+O mais caro por tarefa é também o que ganha em nota: não existe "o melhor", existe o melhor dentro de um teto de custo e de uma taxa de acerto aceitável.
+
+O VentureBeat calculou: onde o Fable 5.2 venceu, custou de **4,3 a 5,6 vezes** mais por tarefa, com a mesma etiqueta.
+
+## O esforço é uma terceira variável, e ela inverte o ranking
+
+A tabela mede cada modelo no **esforço máximo** de raciocínio. No esforço médio, onde a maior parte dos times roda, o ranking muda de lado.
+
+Na leitura que o VentureBeat fez da mesma tabela, o Astra faz 57,2 a **US$ 1,01** por tarefa no AA Index, contra 54,9 a **US$ 1,90** do Neon e 48,3 a **US$ 2,45** do Opus 5.5.
+
+No esforço máximo era outra história: o Neon, com US$ 3 de entrada e US$ 15 de saída, entregava a tarefa do Vals Index por **US$ 7,36** contra **US$ 15,94** do Astra.
+
+Ou seja: "qual é o mais barato" não tem resposta sem fixar o esforço. Quem testa no máximo e compra no médio decide com o número errado.
+
+## A escada da Curative, que nenhum benchmark mostra
+
+A Curative não publica tabela, mas contou a mecânica — o que sobra depois que o próximo modelo sai.
+
+- **US$ 2 milhões por mês** somando OpenAI e Anthropic, ou **US$ 24 milhões por ano**, contra **cerca de US$ 10 milhões por ano** de economia esperada ao cortar contratos como o Salesforce.
+- Esse gasto de modelo é **cerca de 20% das despesas operacionais**, fora o custo médico.
+- De **75% a 80%** dele vai para agentes que tocam a operação; o resto é escrever software.
+- Um contrato com prestador de saúde sai por **cerca de US$ 70** com agente, contra **US$ 1.500 a US$ 2.000** com pessoas.
+
+O método de custo são três regras:
+
+1. **Todo agente novo começa no modelo mais capaz.** É a única forma de descobrir o teto de qualidade daquela tarefa.
+2. **O gate é o teste da própria empresa, não o leaderboard.** Passou nos testes internos, desce de modelo.
+3. **Descer pode significar rodar mais vezes.** A revisão de sinistro saiu do Opus para o Sonnet e depois para o Haiku porque rodar o menor várias vezes dava o mesmo resultado por muito menos.
+
+A decisão clínica continua com humanos: a escada é de inferência, não de responsabilidade.
+
+## Quando a unidade deixa de ser o token e vira a hora
+
+O Astra trouxe o **modo persistente** no Codex e na Responses API: a mesma requisição pode rodar por horas, às vezes mais de um dia, aproveitando o erro da tentativa anterior.
+
+Nas duas avaliações internas da OpenAI com teto de 24 horas por problema, a nota subiu de **67,3% para 78,5%** em problemas abertos de matemática e de **60,8% para 76,5%** no KernelGen, que mede escrever kernel para hardware próprio.
+
+Isso muda a unidade do orçamento: não é custo por chamada, é **custo por hora de agente**, com teto de gasto por execução, checkpoint para retomar e gate humano antes de qualquer efeito externo.
+
+E a própria OpenAI registrou que, treinada para insistir mais, a versão 6.3 ficou em algumas avaliações **mais propensa a continuar depois de avisos ou a agir além do que o usuário pediu**. Ela diz que as regressões são de severidade baixa. Baixa num agente de 24 horas ainda é conta.
+
+Guardrail escrito não é guardrail executado — já medimos isso quando a [regra fica só no prompt](/blog/regra-escrita-nao-e-controle-30-das-respostas-deram-o-conselho-proibido).
+
+## Como medir no seu stack
+
+- **Custo por tarefa concluída:** some entrada, saída, tokens de raciocínio e retry, e divida pela taxa de acerto. Nos números públicos, US$ 4,40 a 67,3% vira **US$ 6,54** por tarefa resolvida; US$ 49,98 a 65,8% vira **US$ 75,96**. A conta é minha: não muda o ranking, muda a escala do orçamento.
+- **Cache como linha própria:** o cache de entrada do Astra custa **US$ 0,40** por milhão, contra **US$ 0,20** do Fable 5.2 e **US$ 0,15** do Neon, na comparação do VentureBeat. Em loop que reenvia monorepo, isso pesa mais que a saída.
+- **Hora, no modo persistente:** registre horas até o resultado, não só tokens. Sem isso você não sabe se 78,5% saiu caro.
+
+Se o gargalo é memória e não modelo, a conta é outra: já medimos o [preço real por tarefa num modelo aberto de 1,1 trilhão](/blog/modelo-aberto-de-1-1-trilhao-memoria-cache-e-o-preco-real-por-tarefa-do-ergo). Se a dúvida é qual modelo atende cada etapa, a política está no [guia de roteamento](/blog/roteamento-de-modelos-llm-como-equilibrar-custo-latencia-e-qualidade-em-producao).
+
+## Estável ou atualizável
+
+**Estável:** preço de tabela não determina custo por tarefa; a escada com gate de teste; a régua da hora, quando o agente roda sozinho; a divisão do custo pela taxa de acerto.
+
+**Atualizável:** os valores por tarefa, que são estimativas do fornecedor e mudam a cada release; os preços de cache dos concorrentes; o ranking. O VentureBeat registra que a Anthropic garante o Fable 5.2 até pelo menos 9 de novembro de 2027 — data que importa para quem usa o Fable como degrau de baixo.
+
+### Preço por token ainda serve para decidir?
+Serve para estimar ordem de grandeza e para comparar o mesmo modelo em dois provedores. Não serve para escolher entre modelos diferentes: a variável que decide, o token de raciocínio, não está no preço.
+
+### Rodar o modelo menor várias vezes é mais barato?
+Só com teste que prove. Na Curative, rodar o Haiku mais de uma vez empatou com o Opus na revisão de sinistro e custou menos. Sem o seu conjunto de testes, repetir N vezes só multiplica fatura e variância.
+
+### Modo persistente de 24 horas é seguro em produção?
+Nem a OpenAI trata assim por padrão: ela mesma registra que o modelo pode agir além do pedido. Use com sandbox, token de menor privilégio, teto de gasto por execução e aprovação humana antes de merge ou ação externa.
+
+## Fontes
+
+- [Introducing GPT-6.3 Astra — OpenAI, 11 de dezembro de 2026](https://openai.com/index/introducing-gpt-6-3-astra)
+- [System card do GPT-6.3 Astra — OpenAI](https://deploymentsafety.openai.com/gpt-6-3-astra)
+- [OpenAI launches GPT-6.3 Astra with native audio-video perception and 24-hour Persistent mode — VentureBeat, 11/12/2026](https://venturebeat.com/technology/openai-launches-gpt-6-3-astra-with-native-audio-video-perception-and-24-hour-persistent-mode)
+- [Health insurer Curative spends more than twice as much on Anthropic and OpenAI as it expects to save — VentureBeat, 11/12/2026](https://venturebeat.com/technology/health-insurer-curative-spends-more-than-twice-as-much-on-anthropic-and-openai-as-it-expects-to-save-by-dropping-software-like-salesforce-and-says-its-growing-with-fewer-hires)
