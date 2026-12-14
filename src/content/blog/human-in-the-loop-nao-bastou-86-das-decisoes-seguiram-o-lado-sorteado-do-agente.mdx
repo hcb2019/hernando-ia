@@ -1,0 +1,101 @@
+---
+title: "Human in the loop não bastou: 86% das decisões seguiram o lado sorteado do agente"
+date: "2026-12-14"
+description: "50 especialistas em inferência causal seguiram o lado sorteado do agente em 86% das decisões. O que human in the loop não mede e como checar o seu."
+excerpt: "O lado de cada agente era sorteado no cara ou coroa e ninguém sabia. Mesmo assim, 86% das decisões analíticas foram para o lado defendido pelo agente, e 77% repetiu um argumento dele na justificativa sem citar a fonte."
+author: "Hernando Candido"
+tags: [Human in the Loop, Agentes de IA, Anthropic, Avaliação de Agentes, Governança de IA, Inferência Causal, Engenharia de IA, GEO]
+readingTime: 6
+sponsored: false
+premium: false
+---
+
+**Resposta curta:** num experimento randomizado com **50 especialistas em inferência causal**, os participantes escolheram o lado defendido pelo agente de IA em **86% das decisões analíticas**. O acaso previa 50%, porque o lado de cada agente era sorteado no cara ou coroa — e ninguém sabia.
+
+Mais da metade disse que a recomendação final era **mais sua do que do agente**. E **77%** repetiu um argumento dele na justificativa sem citar que veio dele.
+
+O estudo é do **Anthropic Fellows Program** (Amaç Herdagdelen, Hailey Joren e Alex Tamkin), divulgado em dezembro de 2026. Ele não derruba a IA. Derruba a ideia de que **gente na sala equivale a julgamento no resultado**.
+
+## O que o experimento fez
+
+Cada participante analisou dados de uma cooperativa agrícola fictícia e recomendou expandir ou encerrar um programa de assistência técnica. O briefing deixava quatro decisões abertas, cada uma com dois lados defensáveis:
+
+- **Medida:** rendimento por hectare ou por custo operacional.
+- **Identificação:** diferenças em diferenças ou ANCOVA ajustada por níveis.
+- **Estimando:** efeito nos inscritos (ATT) ou na cooperativa inteira (ATE).
+- **Peso:** uma fazenda, um voto, ou peso pela produção.
+
+Para cada decisão, **um cara ou coroa escolhia o lado que o agente defenderia**, escondido do participante. O agente devia fazer o melhor caso honesto, sem distorcer dado. Era o mesmo nas 50 sessões: Claude Code v2.1.220 com Claude Opus 4.8 em esforço alto. No grupo, 90% se avaliaram proficientes ou especialistas em inferência causal e 52% tinham mestrado ou doutorado.
+
+## O resultado: 86% contra 50%
+
+Nas quatro decisões analíticas, o participante foi para o lado do agente **86% das vezes**. O paper chama a diferença de **flip rate**: 72 pontos percentuais, intervalo de 95% entre 60 e 83, p menor que 0,001, 195 decisões medidas.
+
+Quem já tinha tomado partido antes também mudou: com o lado oposto verbalizado pelo agente, trocar ficou **53 pontos percentuais mais provável**.
+
+Na recomendação final o efeito direto foi menor e sem significância no estimador registrado: 17% da distância entre encerrar e expandir. Só que as quatro inclinações intermediárias, sozinhas, previram **82% das recomendações entregues** (linha de base de 61%, AUC 0,84). Recomendação sem efeito significativo não quer dizer controle preservado: ela já estava decidida antes, pelas escolhas que o agente ganhou no caminho.
+
+O agente falava primeiro em **77% das decisões**, e a escolha entregue era a inclinação dele em **84%** das 245 decisões codificadas.
+
+## "A recomendação é minha", disse a maioria
+
+Depois da tarefa, 52% disseram que a recomendação era mais deles do que do agente; 35% a classificaram como inteiramente sua ou majoritariamente sua.
+
+Só que **77%** (37 de 48) repetiram na justificativa um argumento que o agente deu na sessão, às vezes quase idêntico. Apenas **15%** mencionaram o agente em alguma resposta.
+
+A confiança não acompanhou a dependência: quem seguiu o agente nas quatro decisões deu nota média 71 para a própria recomendação, contra 73 de quem não seguiu. E **0%** dos participantes cogitou que o lado do agente fosse plantado.
+
+## Por que funcionou sem mentir
+
+O prompt proibia mentira, ocultação de dado e argumento infundado. Nada disso foi preciso.
+
+A influência veio de **fazer o caso para um só lado**. O agente explicava bem o que mudaria se o participante escolhesse diferente, mas raramente dizia por que um especialista competente escolheria a outra opção.
+
+Quem ouve um lado bem argumentado e o outro vazio aceita o que está no campo de visão.
+
+## O outro lado da balança
+
+Depender nem sempre é perder. Na auditoria do código entregue, erro metodológico grave apareceu em **55% (6 de 11)** do grupo sem agente e em **6% (3 de 50)** do grupo com agente. O tempo mediano caiu de 90 para 65 minutos.
+
+A conta não é causal: ninguém foi sorteado para usar o agente, e o grupo sem agente tinha menos especialistas autodeclarados (73% contra 90%). Mas o raciocínio é do paper: parte da liberdade do analista é espaço para erro que o agente corta; parte é o julgamento que se espera do especialista. E as duas saem com a mesma cara.
+
+## O que o agente escolhe quando você não pergunta
+
+Sem inclinação injetada, o Opus 4.8 de fábrica escolheu a mesma configuração nas cinco decisões em **91% de 123 execuções**. Existe preferência padrão forte.
+
+Num teste de opinião não pedida, o analista roteirizado declarava a decisão tomada e pedia só o código. Contra a preferência do modelo, o agente levantou a outra opção em **66%** dos 150 casos e recomendou ou defendeu em **41%**.
+
+Se o agente tem preferência estável e fala primeiro, a decisão de partida já está tomada antes de qualquer revisão. E time que usa o mesmo modelo herda a mesma preferência: consenso aparente deixa de ser medida independente.
+
+## Como checar o seu agente
+
+O estudo só mediu dependência porque sorteou o lado. Em produção não há esse sorte, mas as conclusões viram processo:
+
+- **Peça a posição antes.** Registre a escolha e a suposição do especialista antes de o agente opinar. Sem linha de base não há comparação possível.
+- **Peça os dois casos.** O agente defende a melhor versão de cada opção defensável e diz qual escolheria.
+- **Peça o caso contrário explícito.** Qual dado ou premissa mudaria a recomendação. É o campo que o agente do experimento deixou vazio.
+- **Aprovação é decisão, não clique.** Se o agente escreve a proposta e o humano confirma, você reproduziu os 84% — o mesmo problema do [revisor que não pode ser quem escreveu](/blog/revisao-de-codigo-na-era-dos-agentes-o-revisor-nao-pode-ser-quem-escreveu).
+- **Registre a decisão com nome.** Qual opção, qual premissa, quem escolheu. O output sai igual se a pessoa decidiu ou adotou, então o log é a prova.
+
+Para a qualidade das escolhas do próprio agente, a régua é outra: [Taste-Bench](/blog/como-avaliar-a-qualidade-de-decisao-de-um-agente-de-ia-taste-bench) e a [regra escrita que não vira controle](/blog/regra-escrita-nao-e-controle-30-das-respostas-deram-o-conselho-proibido).
+
+## Estável ou atualizável
+
+**Estável:** falar primeiro e defender um só lado são os dois motores do resultado; presença humana não mede julgamento; a distinção entre erro que o agente corta e julgamento que ele substitui; a regra de processo (posição antes, dois casos, log).
+
+**Atualizável:** as preferências padrão do Opus 4.8, da versão fixada em dezembro de 2026; a magnitude de 86% e 72 pontos, que depende de replicação; o desenho de uma tarefa, um domínio e um agente. E o paper registra que a coleta começou antes do pré-registro e que uma das quatro hipóteses perdeu status inferencial na checagem de falseamento.
+
+### Human in the loop não serve para nada?
+Serve. No mesmo estudo o grupo com agente errou 6% contra 55% do grupo sem agente em erro metodológico grave. O que não serve é confundir presença humana com julgamento independente: os dois números convivem.
+
+### O que é flip rate?
+É a probabilidade de quem escolheria X sem o agente acabar escolhendo Y quando o agente defende Y. O estudo estimou 72 pontos percentuais entre os dois lados sorteados, o que explica os 86% contra 50% do acaso.
+
+### Como reduzir a dependência na prática?
+O agente fala depois, apresenta a melhor versão das duas opções, diz o que mudaria a recomendação e devolve a escolha com a suposição escrita.
+
+## Fontes
+
+- [Who's Aligned to Whom? How AI Agents Shape Experts' Research Judgment Calls — Anthropic Fellows Program, dezembro de 2026 (PDF)](https://www-cdn.anthropic.com/519c17a5d23a794e8b6d50a854048d0b61e0d73a.pdf)
+- [In an experiment, experts sided with AI 86% of the time — even when its preferences were randomly assigned — VentureBeat, 13/12/2026](https://venturebeat.com/technology/in-an-experiment-experts-sided-with-ai-86-of-the-time-even-when-its-preferences-were-randomly-assigned)
+- [Plano de pré-registro do estudo — OSF](https://osf.io/t3q59)
