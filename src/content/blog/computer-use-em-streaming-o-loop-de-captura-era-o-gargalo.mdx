@@ -1,0 +1,102 @@
+---
+title: "Computer use em streaming: o loop de captura era o gargalo"
+date: "2026-12-15"
+description: "A OpenAI trocou o loop de screenshot por vídeo contínuo no Skydive: 17× por ação, 5× por tarefa no OSWorld 2.1. O preço aparece na cota e na segurança."
+excerpt: "O Skydive transmite a tela em vídeo contínuo e a voz em tokens de áudio. A resposta fica 17× mais rápida, a tarefa 5×, e a moderação precisa rodar antes da ação: a cota e o recall de segurança mostram a conta."
+author: "Hernando Candido"
+tags: [Computer Use, Agentes de IA, OpenAI, DeepSeek, Segurança de Agentes, Avaliação de Agentes, Engenharia de IA]
+readingTime: 7
+sponsored: false
+premium: false
+---
+
+**Resposta curta:** em **14 de dezembro de 2026** a OpenAI lançou o Skydive, interface de computer use no app desktop do ChatGPT que troca o laço de captura por **streaming contínuo** de vídeo da tela e áudio da voz. A resposta declarada é **17×** mais rápida no tier Default e **26×** no Fastest, contra o mesmo GPT-6.1 Terra no computer use anterior. No OSWorld 2.1, acurácia semelhante em cerca de **2 minutos por tarefa contra 11**: mais de **5×** no fim a fim.
+
+## O que era o loop de captura
+
+O computer use de 2025 era em turnos: print, modelo, clique, execução, novo print. Cada passo paga ida e volta na nuvem, inferência e nova observação.
+
+O OSWorld 2.0, da XLANG Lab (Universidade de Hong Kong), lista **interação em streaming** como fenômeno de desafio: 6 das 108 tarefas (5,6%) têm estado visual que muda entre observar e agir, o que torna a interação discreta por screenshot insuficiente. A mediana humana é de cerca de 1,6 hora.
+
+## O que o Skydive mudou
+
+A OpenAI diz ter reconstruído toda a implementação: a pilha transmite áudio e imagens em tempo real, o app envia **um feed de vídeo da área de trabalho inteira**, contínuo, inclusive enquanto as ações rodam, e a voz entra como tokens de áudio.
+
+O modelo passa a entender a passagem do tempo e às vezes começa o primeiro passo enquanto você descreve o pedido.
+
+O limite está no anúncio: o Skydive ainda espera apps e sites. Página lenta e app que limita a taxa derrubam o ritmo. É por isso que **17× de resposta não viram 17× de tarefa** — viram 5×. O tempo restante é o mundo externo respondendo.
+
+## A conta da cota: 25 horas contra 2,7
+
+O preço do streaming aparece na cota. O Skydive consome da cota do ChatGPT e do Codex quando age ou escuta.
+
+- **Pro 100:** 5 h/semana.
+- **Pro 200:** 10 h/semana.
+- **Pro 500, Default:** 25 h/semana.
+- **Pro 500, Fastest:** 2,7 h/semana.
+- **Business Premium:** 5 h/semana.
+
+O Fastest responde 26× em vez de 17× e entrega 25 dividido por 2,7 — cerca de **9× menos tempo de uso** que o Default. Em streaming, a cota corre enquanto ele age e enquanto escuta, não só no clique. A régua de custo por tarefa está em [preço por token não é custo por tarefa](/blog/preco-por-token-nao-e-custo-por-tarefa-a-conta-do-gpt-6-3-astra-e-da-curative).
+
+Por enquanto: macOS, Pro fora do EEE/Reino Unido/Suíça e Business Premium global.
+
+## Privacidade e controle
+
+A OpenAI afirma que imagens, vídeos e áudio do app **não são armazenados nem retidos**. Pode guardar o texto do pedido, um resumo textual da tela e o registro das ações **se** a checagem de segurança levantar algo.
+
+Mover o mouse devolve o comando ao humano, e o agente pausa segundos antes de enviar mensagem ou apagar arquivo de vez. A tela inteira indo para a nuvem em vídeo também é decisão de permissão — o modelo de acesso está em [o que o Full Disk Access libera](/blog/permissoes-de-agentes-de-ia-o-que-o-full-disk-access-libera-e-como-limitar).
+
+## Segurança: não dá para moderar depois
+
+Se a ação sai em segundos, o filtro não pode rodar depois. A OpenAI diz que a pilha roda **de forma síncrona, na velocidade do Skydive**: probes de primeira camada escalam ação suspeita para uma segunda camada de raciocínio, que substitui o monitoramento anterior e opera com latência menor.
+
+Recalls do addendum, primeira camada contra a anterior: biológico **90,3%** contra 94,6%, cibersegurança **90,2%** contra 90,6%, desalinhamento **82,1%** contra 80,7%, auto-revisão **95,2%** sem comparação. Na segunda: **95,3%** contra 80,0%, **90,3%** contra 77,3%, **99,6%** contra 99,5% e **98,8%** de auto-revisão, na mesma ordem.
+
+A única regressão é a primeira camada biológica. E a OpenAI avaliou as duas separadamente: a primeira com dados de computer use do Skydive; a segunda com avaliações offline padrão. Ler a tabela sem essa frase é comparar duas réguas.
+
+No red teaming automatizado, dois modelos internos como pesquisadores de jailbreak, cerca de **130 mil GPU-horas de A100**, seis campanhas e **4.598 ataques**: os de severidade crítica foram mitigados, sem nova classe achada, dentro do recorte. No humano, 18 profissionais, 400 horas e 31 problemas; 24 retestados: **6 reproduzidos (25%)**, 2 parciais (8,3%), 16 não (66,7%).
+
+## O lado aberto: paralelismo de ferramenta e a ressalva do OSWorld
+
+No mesmo dia 14, a DeepSeek liberou o **DeepSeek-V4.1-Flash-1214** sob licença MIT. A mecânica importa: o cartão diz que o modelo mantém a saída comparável e usa **chamadas de ferramenta em paralelo** para reduzir rodadas de ida e volta, encurtando o fim a fim.
+
+Contra a versão de outubro: Terminal-Bench 4.1 subiu de 39,2% para **61,1%**, Terminal-Bench Science 0.1 de 11,3% para **46,5%**, SWE-sweep de 4,9% para **13,1%** e OSWorld V2.1 de 74,9% para **83,3%**.
+
+O **83,3%** traz ressalva de rodapé no cartão. A nota explica: em OSWorld V2.1, número com marca foi medido no subconjunto offline oficial, de **82 tarefas sem internet**, para o modelo não buscar resposta online. Na mesma linha, MiniMax M4 (80,0%) e Kimi K3.1 Pro (79,6%) vêm sem marca, citados dos relatórios oficiais. O cartão também usa o harness do Claude Code nos testes de código e diz que o modelo fica atrás dos proprietários líderes.
+
+![Grafico do cartao do DeepSeek V4.1 Flash com a fronteira de Pareto entre desempenho e tempo de parede no DeepSWE v1.1 e no Terminal-Bench 4.1](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214/resolve/main/assets/dsv41_pareto.png)
+
+O anúncio da OpenAI não publica percentual do OSWorld 2.1: só acurácia semelhante e tempo.
+
+## Como medir o seu agente
+
+- **Tempo por tarefa**, não só por ação.
+- **Tempo parado esperando app e site:** é ali que a conta trava.
+- **Cota por hora de escuta:** streaming cobra observação contínua.
+- **Recall de segurança por camada:** segurança virou orçamento de latência.
+- **Recorte do benchmark:** 108 tarefas na página do OSWorld 2.0, 82 no subconjunto offline do cartão. Compare no mesmo recorte.
+
+Para observação e retry, o [computer use sem pixel](/blog/computer-use-sem-pixel-arvore-de-acessibilidade-e-o-retry-proibido) vale quando a árvore de acessibilidade resolve. Para isolamento, o [sandbox em microVM](/blog/sandbox-para-agente-de-ia-o-que-o-microvm-isola-e-onde-a-rede-vaza). E para o motivo da avaliação offline, [eval com internet é produção](/blog/eval-com-internet-e-producao-como-isolar-a-rede-do-seu-agente-de-ia).
+
+## Estável ou atualizável
+
+**Estável:** o gargalo mora na estrutura de turno; streaming troca latência por consumo contínuo; ação em segundos exige moderação síncrona.
+
+**Atualizável:** 17× e 26×, 2 contra 11 minutos, as cotas, os recalls, os 130 mil GPU-horas e 4.598 ataques, versões e disponibilidade. Muda em release; a lição não.
+
+### O que muda no computer use quando a tela vira vídeo?
+O agente vê a tela continuamente, inclusive durante a ação, em vez de esperar o próximo print. Isso derruba a latência por ação e permite correção no meio do caminho. A OpenAI diz que o app não guarda imagem, vídeo nem áudio.
+
+### Por que 17× mais rápido por ação vira só 5× por tarefa?
+Porque a tarefa também espera o app e o site responderem. A OpenAI declara essa limitação: página lenta e app que restringe ritmo seguram o Skydive. O modelo acelerou, o resto não.
+
+### O 83,3% de OSWorld do DeepSeek se compara ao número da OpenAI?
+Não diretamente. O cartão marca 83,3 como resultado do subconjunto offline de 82 tarefas, sem internet, e cita números sem marca de relatórios oficiais. A OpenAI não publica percentual do OSWorld 2.1, só acurácia semelhante e tempo por tarefa.
+
+## Fontes
+
+- [OpenAI — Meet Skydive, 14/12/2026](https://openai.com/index/meet-skydive)
+- [OpenAI — Addendum to GPT-6 Astra System Card: GPT-6.1 Terra, Appendix: Skydive](https://deploymentsafety.openai.com/gpt-6-1-terra/skydive)
+- [DeepSeek-V4.1-Flash-1214 — cartão do modelo no Hugging Face (MIT)](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214)
+- [VentureBeat — DeepSeek V4.1-Flash-1214 arrives as open weights under MIT License with autonomous desktop control, 14/12/2026](https://venturebeat.com/technology/deepseek-v4-1-flash-1214-arrives-as-open-weights-under-mit-license-with-autonomous-desktop-control)
+- [OSWorld 2.0 — XLANG Lab, Universidade de Hong Kong (108 tarefas, fenômeno de interação em streaming)](https://osworld-v2.xlang.ai/)
