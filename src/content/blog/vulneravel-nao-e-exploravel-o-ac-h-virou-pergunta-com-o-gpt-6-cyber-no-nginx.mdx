@@ -1,0 +1,112 @@
+---
+title: "Vulnerável não é explorável: o AC:H virou pergunta com o GPT-6 Cyber no NGINX"
+date: "2026-12-17"
+description: "O GPT-6 Cyber adaptou o exploit do CVE-2026-123007 sob carga e o AC:H do CVSS virou pergunta. O que medir antes de adiar um patch."
+excerpt: "O exploit escrito à mão parou em toda execução; o conduzido pelo modelo chegou a execução de código em toda execução, num NGINX sob carga pesada. A diferença entre vulnerável e explorável deixou de ser uma nota de CVSS."
+author: "Hernando Candido"
+tags: [Explorabilidade, CVSS, NGINX, GPT-6 Cyber, Gemini Titanium, Vulnerabilidades, Segurança de IA, Engenharia de IA]
+readingTime: 7
+sponsored: false
+premium: false
+---
+
+**Resposta curta:** em **15 de dezembro de 2026** a OpenAI publicou que um exploit conduzido pelo **GPT-6 Cyber** chegou a execução de código no **CVE-2026-123007**, falha de HTTP/2 do NGINX, em **todas as execuções que observou** num servidor sob carga pesada. O exploit escrito à mão da própria OpenAI parou em todas.
+
+O bug é o mesmo; mudou quem decide o próximo passo. **Conta da OpenAI:** impacto ≈ confiabilidade da exploração × sistemas vulneráveis × importância deles — este texto é sobre o primeiro fator.
+
+## O caso: nginx2root e o CVE-2026-123007
+
+Em **18 de novembro de 2026** o nginx lançou 1.31.9 e 1.30.7 com dez correções; cinco saíram juntas como **nginx2root**. O CVE-2026-123007 é um underflow de inteiro no flow control do HTTP/2 (`ngx_http_v2`), presente desde a 1.9.5, de setembro de 2015.
+
+A F5 publica **8,1 (alto) no CVSS 3.1** e **9,2 (crítico) no CVSS 4.0**. O exploit público pede, segundo a StepSecurity: conexão direta, cerca de **119 GiB** dentro do limite de uma hora (`keepalive_time`), servidor ocioso e CPU x86-64 com **AVX-512**. A StepSecurity rodou o exploit completo três vezes contra a 1.31.8: cerca de **3 minutos** por execução, com um arquivo criado como o usuário do worker.
+
+![Shodan, 19 a 24 de novembro de 2026: serviços nginx corrigidos sobem de 11.803 para 263.525; a versão 1.31.8 com HTTP/2 cai de 9.704 para 9.437](https://cdn.prod.website-files.com/673b71f0790aabf30bd30bc5/6b056cebd5d012311138e124_cve-2026-123007-nginx-patch-velocity-v6.png)
+
+## O que o modelo fez que o exploit parado não fez
+
+A falha foi achada pela **Ikotas Labs**, pesquisa japonesa, usando o Codex; a empresa compartilhou com a OpenAI um exploit de execução remota funcionando.
+
+O exploit escrito à mão usava o primitivo de leitura de memória do próprio bug. Na carga, leu um **byte inesperado** no objeto que pretendia modificar; a lógica concluiu que continuar derrubaria o worker e parou.
+
+Em vez de gastar "mais uns dois dias" no heap, a OpenAI deixou o modelo decidir: o **GPT-6 Cyber** escolhe o que inspecionar, interpreta o resultado e decide a próxima ação, com o código-fonte do NGINX local para ligar bytes a objetos. É o **dynamic weird machine programming**.
+
+No servidor Rocky Linux, sob carga pesada, o exploit estático parou em toda execução observada; o agente chegou a execução de código em toda execução, sem saber o sistema de antemão — e funcionou com e sem AVX-512, descobrindo o suporte em tempo de execução.
+
+**Portabilidade de exploit deixou de ser trabalho concluído antes de rodar.**
+
+## O AC:H tem duas réguas, e os vetores dizem coisas diferentes
+
+No **CVSS 3.1**, `AC:H` diz que o sucesso "depende de condições fora do controle do atacante". No **CVSS 4.0**, é mais estreito: significa contornar proteções como **ASLR**. O que vem do ambiente vai em **AT** (Attack Requirements), e a F5 marcou **Nenhum** neste CVE.
+
+O 8,1 diz, em parte, "depende de sorte e de ambiente favorável" — leitura que o teste ataca, não o bug. A F5 disse à VentureBeat que o aviso e a nota "já refletem o potencial de execução remota de código"; não disse se vai reavaliar.
+
+**Não é para mudar a nota do CVE por causa de um teste.** É para reabrir o patch adiado que citava aquela suposição.
+
+## O outro lado: 100 zero-days em 48 horas
+
+Em **16 de dezembro** a Google apresentou o **Gemini Titanium**, modelo dedicado a cibersegurança, com acesso só para aprovados no novo tier **Fairwind Beacon** — infraestrutura crítica, governos aliados e red teams autorizados. Preço: **US$ 6 por milhão de tokens de entrada e US$ 30 de saída**.
+
+- **100+ zero-days** em sistemas críticos, reportados por cinco pesquisadores que tiveram o modelo por 48 horas.
+- **Chrome:** 5x mais vulnerabilidades verificadas que os concorrentes da mesma classe, com 140 falhas desconhecidas e patches melhores em mais de 97% dos casos.
+- **Wiz Red Agent:** o modelo encadeou, numa execução de 15 minutos, uma rota esquecida num arquivo JavaScript até acesso a nuvem sem autenticação — contra mais de 370 horas-agente sem achado crítico.
+- **Mandiant:** 99,05% de reconstrução byte a byte de um programa, contra menos de 1% do modelo ciber anterior.
+- **Benchmarks:** 92,2% de pass@1 no SEC-bench Pro, 63,5% no ExploitBench PLUS, **76,9% no CWE-Bench v2** (número dado à VentureBeat; o blog da Google só diz "state of the art").
+
+A Google disse à VentureBeat que ainda não tem resultado no CyberBench, do Vals AI, e que as avaliações não podem ser combinadas num número único. Raluca Ada Popa, que lidera a área de segurança do Gemini na Google, disse que **não há plano de lançar o Titanium como modelo mainstream do Gemini**.
+
+## O que fazer com isso
+
+- **nginx com HTTP/2:** 1.31.9 ou 1.30.7, ou 1.31.10 e 1.30.8 (de 23/11, que também fecham o CVE-2026-132779), ou o pacote da distro — e **reinicie**, porque `nginx -s reload` não troca o binário.
+- **Confira o pacote, não o `nginx -v`:** distro faz backport sem mudar a versão. Em Kubernetes, o ingress-nginx está sem manutenção desde março de 2026 e liga HTTP/2 por padrão.
+- **Sem patch:** desligue HTTP/2 (`http2 off`). Fecha os dois bugs de HTTP/2, quebra gRPC e não cobre os outros três do nginx2root.
+- **Reabra o patch adiado** cujo ticket citou AC:H, "exploit instável sob carga" ou "depende de ASLR", registrando a evidência e quem aprovou a espera.
+- **Meça com o mesmo modelo** num ambiente parecido com produção: o que conseguiu, quão confiável, quanto tempo e ajuda humana custou. É a recomendação da OpenAI.
+- **Sinal de ataque:** `exited on signal 11` (PoC) e `exited on signal 6` depois de rajada (exploit); 60 ou 119 GiB numa conexão; rajadas de `HEAD` até 350 por minuto. Proxy reverso e `limit_conn` de 4 ou 8 derrubaram o exploit público, mas `limit_conn` não é correção em HTTP/2.
+
+## O que ainda não está provado
+
+- **Um bug, um servidor:** um CVE, um Rocky Linux, sem número de execuções — o post diz "em toda execução que observamos". Nenhum ataque real com a técnica foi relatado.
+- **Exploração na natureza é disputa:** a CSA de Singapura disse em 26/11 que estava sendo explorada; a Tenable em 11/12 não achou relato que corroborasse.
+- **O Titanium foi medido por quem o construiu** e não é público.
+
+## Minha Opinião
+
+O AC:H nunca foi uma medida. Era um palpite de pesquisador com fórmula em volta — "isso aqui só sai com sorte" — e dava para adiar patch com uma frase e sentir que estava decidido.
+
+O teste não mostra que o bug ficou fácil. Mostra que a parte difícil virou execução: 119 GiB, uma hora e servidor ocioso seguem barreira de rede, não de engenharia — e o modelo removeu a engenharia.
+
+Na moral: se o seu ticket de deferimento diz "exploit pouco confiável", ele venceu o prazo. Reabra, teste no seu ambiente e registre o que aconteceu — "ninguém vai perder tempo com isso" deixou de ser argumento defensável.
+
+## Takeaways
+
+- **Vulnerável não é explorável.** A conta é confiabilidade da exploração × sistemas expostos × importância deles.
+- **AC:H no 3.1 e no 4.0 dizem coisas diferentes**: "condições fora do controle do atacante" contra "contornar proteções como ASLR".
+- **Patch adiado com base em AC:H ou em "exploit instável sob carga" precisa ser reavaliado**, com evidência e aprovador registrados.
+- **Titanium é restrito e autoavaliado.** Volume de achados não substitui a medição de explorabilidade no seu ambiente.
+
+## O que revisar neste artigo
+
+- **Estável:** a equação de impacto; as duas definições de AC:H; reload não troca binário; as pré-condições de rede do exploit público.
+- **Atualizável:** número de execuções, se publicado; versões corrigidas do nginx; status no KEV; preço e acesso do Titanium; contagem do Shodan.
+
+## Perguntas rápidas
+
+### Qualquer servidor nginx está exposto?
+Só com HTTP/2 numa porta alcançável, das versões 1.9.5 a 1.31.8. O exploit público pede conexão direta, 119 GiB em uma hora, servidor ocioso e CPU com AVX-512.
+
+### O AC:H do CVSS está errado agora?
+Não. No 3.1, AC:H é "condições fora do controle do atacante"; no 4.0, contornar proteções como ASLR. Sucesso em toda execução observada não muda a nota.
+
+### Se eu não uso AVX-512, fico tranquilo?
+Não. O crash não precisa de AVX-512, e a OpenAI diz que o exploit do modelo funcionou com e sem o suporte. Suba para a versão corrigida e reinicie.
+
+## Fontes
+
+- [OpenAI — Dynamic Weird Machine Programming](https://openai.com/index/dynamic-weird-machine-programming)
+- [StepSecurity — nginx2root (CVE-2026-123007): HTTP/2 flaw lets attackers run code on unpatched nginx](https://www.stepsecurity.io/blog/cve-2026-123007-nginx-http2-rce)
+- [Google — Advancing frontier cyber defense with Gemini Titanium](https://blog.google/innovation-and-ai/models-and-research/gemini-models/gemini-titanium-frontier-cyber-defense/)
+- [NVD — CVE-2026-123007](https://nvd.nist.gov/vuln/detail/CVE-2026-123007)
+- [F5 — Aviso K000163926](https://my.f5.com/manage/s/article/K000163926)
+- [GitHub Advisory — GHSA-m4q8-cf44-f42r](https://github.com/advisories/GHSA-m4q8-cf44-f42r)
+- [VentureBeat — OpenAI says GPT-6 Cyber exploited an NGINX flaw under heavy traffic that stopped its scripted exploit](https://venturebeat.com/security/openai-says-gpt-6-cyber-exploited-an-nginx-flaw-under-heavy-traffic-that-stopped-its-scripted-exploit)
+- [VentureBeat — Google unveils Gemini Titanium, a cybersecurity AI model that found more than 100 critical vulnerabilities in 48 hours](https://venturebeat.com/security/google-unveils-gemini-titanium-a-cybersecurity-ai-model-that-found-more-than-100-critical-vulnerabilities-in-48-hours)
