@@ -1,0 +1,106 @@
+---
+title: "Quantização ternária: 1,76 bit por peso, 27B em 6 GB e o que o arquivo esconde"
+date: "2026-12-18"
+description: "Peso ternário tem três valores e uma escala a cada 128. O 27B cabe em 5,93 GB, mas o cache de 262 mil tokens não — a conta que o anúncio não faz."
+excerpt: "Um peso que só pode valer −1, 0 ou +1 carrega 1,585 bit de informação. Com escala a cada 128 pesos, um 27B fecha em 5,93 GB. O arquivo é a metade fácil da conta."
+author: "Hernando Candido"
+tags: [Quantização, Modelos Locais, llama.cpp, Inferência, KV Cache, Memória, Engenharia de IA]
+readingTime: 7
+sponsored: false
+premium: false
+---
+
+**Resposta curta:** na quantização ternária cada peso só pode valer **−1, 0 ou +1**, com uma escala FP16 compartilhada a cada 128 pesos. Um trit carrega log₂3 ≈ **1,585 bit**; com a escala e o empacotamento, o arquivo fecha em **1,76 bit por peso** — um modelo de 27 bilhões de parâmetros em **5,93 GB**, contra **53,8 GB** em FP16.
+
+O caso concreto é o **Ternary Bonsai 2.5 27B**, da PrismML, de novembro de 2026: compressão do Qwen3.8-27B com licença Apache 2.0 e 1,84 milhão de downloads no Hugging Face em 18 de dezembro.
+
+**O anúncio tem duas metades.** 5,93 GB é o arquivo de pesos. A memória que roda é outra — e, a 262 mil tokens, o cache de KV sozinho pede 16 GiB.
+
+![Prévia pública do repositório Bonsai-demo, da PrismML, com os pesos ternários e os scripts de execução](https://opengraph.githubassets.com/1/PrismML-Eng/Bonsai-demo)
+
+*Imagem: prévia do repositório Bonsai-demo. O cartão do modelo no Hugging Face e o whitepaper da versão 2.5 são a fonte dos números deste texto.*
+
+## O que três valores fazem com 128 pesos
+
+Sem desperdício, um peso de três estados custaria log₂3 ≈ **1,585 bit** — e os **26,9 bilhões** de parâmetros de linguagem ocupariam **5,33 GB**.
+
+O formato é o **ternário g128**: um valor em {−1, 0, +1} por peso e uma **escala FP16 a cada 128 pesos**, ou 16 bits por grupo, o que dá **0,125 bit por peso**. A soma teórica é 1,71 e o cartão publica **1,76** — definido no relatório como tamanho de arquivo dividido por **26,9 B**, os parâmetros de linguagem. Dos 27,36 B totais, 2,54 B são embedding e cabeçote e 0,47 B, a torre de visão. O arquivo listado no repositório tem **5.993.834.848 bytes** e dá 1,78 na mesma conta.
+
+O modelo sai em três pacotes: **PTQ1_0** (5,99 GB, trits densos, o recomendado em NVIDIA), **PQ2_0** (7,25 GB, um trit por slot de 2 bits, o medido no Metal) e **Q2_0** (7,67 GB, o tipo 2-bit padrão do llama.cpp). **A diferença entre 1,76 e 2,16 bit por peso é só empacotamento.**
+
+## A rotação que deixa jogar peso fora
+
+Três valores por peso é destruição em massa de informação. O que segura o modelo é a **rotação de Hadamard**: cada matriz passa por uma rotação ortogonal em blocos antes da atribuição ternária, e o runtime aplica a transformação equivalente às ativações.
+
+A rotação é **assada nos pesos**: não custa bits nem tráfego de peso. O custo aparece na computação — o roteiro do relatório lista "remover a sobrecarga da rotação no lado das ativações com batch 1", e há um kernel em teste que funde normalização e Hadamard para o PTQ1_0. **Formato ternário é um par: pesos mais runtime.**
+
+## 5,93 GB é o arquivo, não a memória
+
+O config do Qwen3.8-27B diz **64 camadas**, **16 de atenção completa** (uma a cada quatro), **4 cabeças de KV** e **head_dim de 256**. Com cache em FP16, cada token guardado nas 16 camadas custa 16 × 2 × 4 × 256 × 2 bytes = **65.536 bytes, ou 64 KiB**. A conta é minha, a partir do config:
+
+- **32 mil tokens de contexto:** 2 GiB de cache de KV.
+- **262.144 tokens**, o teto anunciado: **16 GiB**.
+
+As outras 48 camadas são de atenção linear, de estado fixo — o cache cresce 4x mais devagar que num modelo de atenção completa igual. Os extras pesam: `mmproj` da visão (0,63 GB em Q8_0, 0,93 GB em BF16) e cabeçote MTP em arquivo separado (+239 MB). E o Q2_0, o pacote que roda no llama.cpp oficial, já tem 7,67 GB.
+
+E o servidor: em paralelismo automático o `llama-server` pode subir com **quatro slots** num cache unificado. O cartão cita um relato numa RTX 3080 de 10 GB — **9,5 GB** de uso total antes do `-np 1`, **7,8 GB** depois.
+
+## O que os benchmarks dizem e o que a média esconde
+
+Tudo em modo de raciocínio `xhigh`, pass@1:
+
+- **Ferramenta** (τ²-Bench, τ³-Bench, BFCL v3 e v4, AppWorld): **77,2** contra **77,7** do FP16, com avanço em τ² (82,0 contra 80,6), τ³ (73,9 contra 72,8) e BFCL v3 (72,6 contra 71,2). A exceção é BFCL v4: 67,2 contra 70,8.
+- **Codificação agêntica** (Terminal-Bench 2.1, SWE-bench Verified, DeepSWE): média **54,2** contra **60,5**. O "90%" é a razão dessa média — 75,6 contra 80,6 no SWE-bench (94%), 27,0 contra 30,1 no DeepSWE (90%) e **60,1 contra 70,8 no Terminal-Bench 2.1 (85%)**.
+
+Contra builds convencionais, o **IQ3_XXS (10,1 GB, 3,00 bit por peso)** tem média de codificação maior (55,5 contra 54,2) e de ferramenta menor (75,3 contra 77,2). Os builds chamados "IQ2" usam **2,27 a 2,75 bit por peso**, diz o relatório — e a degradação é **por tarefa**: o IQ2_XS faz 79,5 no τ²-Bench e **46,5** no AppWorld, onde em cerca de uma tarefa em cinco escreve um script que chuta cada chamada de API e marca a tarefa como concluída antes de ver a saída.
+
+Um número para guardar: o Bonsai 2, de **17 de setembro de 2026**, mesmo formato e mesmo 5,93 GB, ficava com 63% da média de codificação do FP16 e **zero** no DeepSWE. O 2.5 fecha em 90% e 27,0. Mudaram o ajuste e os kernels, não o formato.
+
+## Como rodar sem cair nas armadilhas
+
+- **Confira o build antes do arquivo.** O `Q2_0` roda no llama.cpp oficial desde a release b11556, que trouxe o runtime de Hadamard; build antigo carrega o arquivo **sem aviso** e produz lixo. `PTQ1_0` e `PQ2_0` exigem o fork da PrismML.
+- **O padrão é `xhigh`**; `medium` para resposta curta. `low` não é suportado e se comporta perto do `xhigh`.
+- **Passe `--min-p 0`** (o llama.cpp usa 0,05) e **`-np 1`** num servidor de uma requisição com VRAM apertada. O `-c 32768` do exemplo não é o teto de 262.144.
+- **Desconfie do tg128.** Os 112 tok/s do RTX 4090 com PTQ1_0 (163 no 5090, 192 no B200) são `tg128` sintético; com MTP o 4090 vai a **204** (1,83x), mas o MTP **custa 9% a 23% de prefill** nas NVIDIA. Como o gráfico vira outra coisa na conversa: [benchmark de llama.cpp](/blog/benchmark-de-llama-cpp-12-tok-s-no-grafico-e-3-tok-s-na-conversa).
+
+Limites que o fornecedor lista: Terminal-Bench 2.1 é a bateria mais distante do FP16, tarefas longas de muitas janelas (MLE-bench, Vending-Bench, SWE-bench Pro) não foram medidas, e o roteiro inclui cache de KV abaixo de 4 bits.
+
+## Minha Opinião
+
+A pergunta certa nunca foi "quantos bits". É "quanto do que eu faço está no topo do bolo que eu corte". Os 90% são média de três baterias; o Terminal-Bench, tarefa longa com ferramenta — onde agente vive — fica em 85%.
+
+Pra quem tem máquina de 8 GB: **o arquivo de 6 GB não é o problema, o contexto é.** 32 mil tokens pedem mais 2 GiB de cache; 262 mil pedem 16 GiB. O "cabe em 6 GB" só vale com janela curta e sem imagem.
+
+E o que eu levo é outra coisa. Bonsai 2 e 2.5 têm **o mesmo formato, a mesma arquitetura e 5,93 GB**, e saíram de 63% para 90% em quatro meses. Quem testou ternário em setembro e descartou julgou o checkpoint, não o formato — o erro de [escolher quantização só pelo tamanho do arquivo](/blog/quantizacao-de-llm-como-escolher-4-bit-8-bit-gptq-e-awq).
+
+## Takeaways
+
+- **Trit carrega 1,585 bit; o g128 fecha em 1,76 por peso** e só existe com a rotação de Hadamard dos dois lados, pesos e ativações.
+- **5,93 GB é o arquivo de pesos.** A 32 mil tokens, a atenção completa soma 2 GiB de cache de KV; a 262.144, 16 GiB.
+- **"90% do FP16" é média de três baterias**, com o Terminal-Bench em 85%, e a degradação de baixo bit é por tarefa. O mesmo formato saiu de 63% para 90% em quatro meses.
+
+## O que revisar neste artigo
+
+- **Estável:** a definição do ternário g128; a conta de informação (log₂3 e a escala por grupo); a rotação de Hadamard assada nos pesos; a conta de KV cache por token a partir do config do Qwen3.8-27B com cache em FP16.
+- **Atualizável:** os benchmarks, do fornecedor e da versão 2.5; a lista de builds compatíveis; as taxas de decode e o status dos kernels em teste; os 1,84 milhão de downloads em 18/12/2026; o roteiro de cache de KV abaixo de 4 bits.
+
+## Perguntas rápidas
+
+### O que faz uma quantização ser ternária?
+Cada peso é guardado em três valores: −1, 0 e +1. Uma escala FP16 é compartilhada por cada grupo de 128 pesos, e uma rotação de Hadamard distribui a informação que três valores não sobrevivem sozinhos.
+
+### Dá para rodar um 27B em máquina de 8 GB de VRAM?
+Cabe o arquivo de 5,93 GB, mais visão (0,63 GB no Q8_0) e o cache: 2 GiB a 32 mil tokens, 16 GiB a 262 mil. Janela curta e sem imagem é o cenário realista.
+
+### Por que o mesmo modelo tem 5,93 GB e 7,25 GB?
+Porque o pacote muda: o PTQ1_0 guarda trits densos (1,76 bit por peso) e o PQ2_0 usa um slot de 2 bits por trit (2,16 bits por peso). Os pesos são os mesmos.
+
+## Fontes
+
+- [Hugging Face — prism-ml/Ternary-Bonsai-2.5-27B-GGUF (cartão e arquivos)](https://huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF)
+- [PrismML — Ternary Bonsai 2.5 27B, whitepaper](https://github.com/PrismML-Eng/Bonsai-demo/blob/main/bonsai-2-5-27b-whitepaper.pdf)
+- [PrismML — Ternary Bonsai 2 27B, whitepaper (formato e contabilidade de armazenamento)](https://github.com/PrismML-Eng/Bonsai-demo/blob/main/bonsai-2-27b-whitepaper.pdf)
+- [Hugging Face — Qwen/Qwen3.8-27B, config.json](https://huggingface.co/Qwen/Qwen3.8-27B)
+- [llama.cpp — release b11556](https://github.com/ggml-org/llama.cpp/releases/tag/b11556)
+- [PrismML — llama.cpp fork](https://github.com/PrismML-Eng/llama.cpp)
+- [KDnuggets — This 27B AI Coding Model Is Smaller Than 6GB](https://www.kdnuggets.com/this-27b-ai-coding-model-is-smaller-than-6gb)
